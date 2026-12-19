@@ -1,95 +1,121 @@
 'use strict';
-// Original diagrams of the equivalent networks. Coordinates use a shared PE rail.
-function circuit(s,v){
-  const line=(d,cls='')=>'<path class="'+cls+'" d="'+d+'"/>';
-  const label=(x,y,t,anchor='middle')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'">'+t+'</text>';
-  const node=(x,y)=>'<circle cx="'+x+'" cy="'+y+'" r="4" fill="currentColor"/>';
-  function probe(x,y,key,dx=0,dy=-25){
-    const a=v.traces[key],name=channels[key][0];
-    return '<g class="tap" data-key="'+key+'" tabindex="0" role="button" aria-label="Show '+name+' on scope">'+
-      '<circle cx="'+x+'" cy="'+y+'" r="8"/>'+label(x+dx,y+dy,name+'  '+(a?volts(a[0]):'open'))+'</g>';
+// The columns meet at the two plug interfaces. Only CP, PE and power span the cable.
+function circuit(s,v,compact=false) {
+  const line=(d,cls='')=>`<path class="${cls}" d="${d}"/>`;
+  const label=(x,y,t,cls='',anchor='middle')=>
+    `<text x="${x}" y="${y}" class="${cls}" text-anchor="${anchor}">${t}</text>`;
+  const dot=(x,y,r=3.5,cls='node')=>`<circle class="${cls}" cx="${x}" cy="${y}" r="${r}"/>`;
+  const rect=(x,y,w,h,rx=1)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/>`;
+  function probe(x,y,key,tx,ty,name){
+    const [short,description,colour]=channels[key];
+    const level=v.traces[key]?volts(v.traces[key][0]):'open';
+    const caption=(name||short)+'  '+level;
+    return `<g class="tap" data-key="${key}" style="--trace:${colour}" tabindex="0" role="button"
+      aria-label="${description}, ${level}. Toggle on oscilloscope">
+      <title>${description} · ${level}</title>
+      ${dot(x,y,15,'hit')}${dot(x,y,10,'halo')}${dot(x,y,6.3,'point')}
+      ${label(tx,ty,caption,'reading')}</g>`;
   }
-  function contact(x,y,closed){
-    return line('M'+x+' '+y+'l32 '+(closed?0:-18))+
-      [x,x+32].map(n=>'<circle cx="'+n+'" cy="'+y+'" r="4"/>').join('');
+  function contact(x,y,closed,size=15){
+    return line(`M${x-size} ${y}l${size*2} ${closed?0:-size}`)+
+      dot(x-size,y,3.4,'terminal')+dot(x+size,y,3.4,'terminal');
   }
-  function vertical(x,y,name,side=1){
-    return '<rect x="'+(x-8)+'" y="'+y+'" width="16" height="46"/>'+label(x+side*16,y+28,name,side===1?'start':'end');
+  function resistor(x,y,t,side=1){
+    return rect(x-6,y-17,12,34)+label(x+side*13,y+5,t,'',side>0?'start':'end');
   }
-  const svg=(name,body)=>'<div class="drawing"><svg viewBox="0 0 1060 310" role="group" aria-label="'+name+'">'+body+'</svg></div>';
-  const rails=(a,b,c)=>line('M344 14V294M648 14V294','dash')+label(172,33,a)+label(496,33,b)+label(854,33,c);
-  function link(y) {
-    return contact(328,y,s.supply)+line('M360 '+y+'H632')+contact(632,y,s.car);
+  const w=compact?480:1200, left=w*.30, right=w*2/3;
+  const gap=compact?9:15;
+  function rail(y,a,b,isCP=false){
+    const connected=isCP?v.cpSupply:s.supply, plugged=isCP?v.cpCar:s.car;
+    return line(`M${a} ${y}H${v.fixed?left+gap:left-gap} M${left+gap} ${y}H${right-gap} M${right+gap} ${y}H${b}`)+
+      (v.fixed?'':contact(left,y,connected,gap))+
+      contact(right,y,plugged,gap);
   }
-  const cp=rails('EVSE','Cable','Vehicle')+
-    line('M65 160V110H150M210 110H328M664 110H1040V145M65 212V262H328M664 262H1040V223')+
-    link(110)+link(262)+label(495,94,'Control pilot')+label(495,246,'PE')+
-    '<circle cx="65" cy="186" r="26"/>'+
-    (v.pwm?line('M47 193H56V178H74V193H83'):label(65,191,s.fault==='off'?'−12':'+12'))+
-    label(118,191,v.pwm?'1 kHz':'DC','start')+
-    '<rect x="150" y="102" width="60" height="16"/>'+label(180,144,'1 kΩ')+
-    probe(90,110,'vg',-11,-32)+probe(271,110,'cp',-6,-32)+probe(711,110,'ev',15,-32)+
-    '<path class="solid" d="M786 96L811 110 786 124Z"/>'+line('M812 95V125')+label(798,152,'D1')+
-    (v.diode?line('M766 110V84H832V110','fault'):'')+
-    line('M900 110V167M900 213V262M1040 145V151M1040 177V180M1040 226V262')+
-    node(900,262)+vertical(900,167,'2.74 kΩ',-1)+vertical(1040,180,v.code==='D'?'270 Ω':'1.3 kΩ',-1)+
-    line('M1040 150l'+(v.ready?0:-19)+' 27')+'<circle cx="1040" cy="150" r="3"/><circle cx="1040" cy="177" r="3"/>'+
-    label(985,161,'S2')+probe(900,110,'vd',20,-32)+
-    (s.fault==='short'?line('M271 110V262','fault')+node(271,262)+label(259,196,'Short','end'):'')+
-    label(344,292,v.fixed?'Fixed':s.supply?'Plugged':'Open')+label(648,292,s.car?'Plugged':'Open');
-  const wall=v.fixed?label(173,134,'Tethered lead')+label(173,161,'Rating known by EVSE'):
-    line('M155 62V77M155 123V153H328M155 262H328M360 153H408V181M408 227V262H360')+
-    label(155,55,'+3.3 V')+vertical(155,77,'1 kΩ')+probe(155,153,'socket',17,32)+
-    contact(328,153,s.supply)+contact(328,262,s.supply)+vertical(408,181,v.rc+' Ω',-1)+label(155,286,'PE');
-  const car=v.type1?
-    line('M632 153H542V170M542 216V235H553M599 235H612V262H632M542 226H515V274H546M578 274H612V262')+
-    vertical(542,170,'150 Ω')+node(542,226)+node(612,262)+
-    '<rect x="553" y="227" height="16" width="46"/>'+label(576,216,'330 Ω')+
-    // Switch drawn in the parallel branch below R7.
-    contact(546,274,!s.latch)+label(560,300,'S3')+
-    line('M800 153V181M800 227V262')+node(800,153)+node(800,262)+vertical(800,181,'2.7 kΩ',-1):
-    line('M632 153H548V181M548 227V262H632')+vertical(548,181,v.rc+' Ω');
-  const pp=rails('EVSE','Local plug networks','Vehicle')+wall+car+
-    contact(632,153,s.car)+contact(632,262,s.car)+
-    line('M664 153H903V123M903 77V62M664 262H939')+label(903,55,v.type1?'+5 V':'+3.3 V')+
-    vertical(903,77,v.type1?'330 Ω':'1 kΩ')+probe(903,153,'pp',27,32)+label(924,286,'PE')+
-    label(496,92,'No PP through-wire');
-  const calc=v.joined&&!['E','F'].includes(v.code)?
-    'The load is '+v.load.toFixed(0)+' Ω. With a '+(v.diode?'bypassed diode':'0.7 V diode drop')+', CP reaches '+volts(v.hi)+(v.pwm?' and '+volts(v.lo):'')+'.':
-    'Station CP is '+volts(v.hi)+'. '+(v.joined?'The generator or a short overrides the normal positive plateau.':'The vehicle input is isolated from the generator.');
-  return '<div class="sectionHead"><h2>'+icon('circuit')+'Reference circuits</h2><button id="backScope" class="btn">View scope ↗</button></div>'+
-    '<p>Choose any highlighted test point to add it to the live oscilloscope. Labels show the high plateau or DC level.</p>'+
-    '<h3>Control pilot · CP</h3>'+svg('Control pilot circuit',cp)+'<p>'+calc+' The generator drives CP through 1 kΩ. D1 blocks negative current, leaving the −12 V plateau for the diode check.</p>'+
-    '<h3>Proximity · PP</h3>'+svg('Proximity circuits',pp)+'<p>'+
-    (v.type1?'The car biases PP through 330 Ω. A 2.7 kΩ pull-down gives 4.46 V with the plug out. S3 bypasses 330 Ω when latched. Pressing the release changes the plug resistance from 150 Ω to 480 Ω.':'Both Type 2 ends use local coding resistors. Each reader uses an illustrative 3.3 V supply and 1 kΩ pull-up.')+
-    (s.mode==='mixed'?' At the Type 2 socket, a separate resistor identifies the cable rating.':'')+
-    ' The PE returns are shown locally for clarity.</p>'+
-    '<h3>AC power path</h3>'+svg('Contactor and power conductors',
-      rails('EVSE','Cable','Vehicle')+
-      [95,175].map((y,i)=>
-        label(25,y+5,i?(v.fixed?'L2':'N'):'L1','start')+
-        line('M62 '+y+'H185M217 '+y+'H328M664 '+y+'H800')+
-        contact(185,y,s.contactor)+link(y)
-      ).join('')+
-      label(201,65,'K1 · '+(s.contactor?'closed':'open'))+
-      line('M201 105V151','dash')+label(493,140,s.contactor&&s.supply?v.volts+' V AC':'Isolated')+
-      '<rect x="800" y="65" rx="9" width="210" height="140"/>'+
-      label(905,115,'On-board charger')+label(905,151,v.charging?v.amps+' A draw':'0 A draw')+
-      label(25,267,'PE','start')+line('M62 262H328M664 262H908V277M887 277H929M894 284H922M901 291H915')+
-      link(262)+label(964,268,'Chassis')
-    )+'<p>K1 switches the AC conductors. The PE connection stays independent of K1. After the vehicle stops drawing current, AC can still be present until the contactor opens. This functional view omits protection and locking circuits.</p>';
+  function svg(contents,height){
+    return `<svg viewBox="0 0 ${w} ${height}" role="group" aria-label="EVSE, cable and vehicle circuit">
+      ${line(`M${left} 0V${height} M${right} 0V${height}`,'boundary')}${contents}</svg>`;
+  }
+  const source=v.pwm?'1 kHz':s.fault==='off'?'−12 V':'+12 V';
+  const load=v.code==='D'?'270 Ω':'1.3 kΩ';
+  const draw=(v.charging?v.amps:0)+' A';
+  // Keep a complete path visible on narrow screens. The full drawing is also available.
+  if(compact){
+    const cp=rail(48,24,440,true)+label(232,31,'CP','net')+
+      line('M24 48V180M440 48V180')+rect(38,42,28,12)+
+      (v.diode?line('M440 64H458V95H440','fault'):'')+
+      line('M430 69H450L440 87Z','solid')+line('M430 88H450')+
+      rect(434,108,12,36)+label(423,134,'EV','', 'end')+
+      dot(24,107,15,'terminal')+(v.pwm?line('M14 111H19V103H29V111H34'):label(24,112,'DC'))+
+      probe(97,48,'cp',82,26,'CP')+probe(380,48,'ev',404,26,'CP')+
+      (s.fault==='short'?line('M118 48V104a8 8 0 0 1 0 16V180','fault')+dot(118,48)+dot(118,180):'');
+    const pp=(v.fixed?label(91,109,'Fixed lead'):
+      line('M62 112H135M153 112H183V180')+contact(144,112,s.supply,9)+
+      rect(177,132,12,26)+label(172,152,v.rc+' Ω','','end')+dot(183,180)+
+      probe(87,112,'socket',92,90,'PP'))+
+      line('M277 180V112H311M329 112H398')+contact(320,112,s.car,9)+
+      rect(271,132,12,26)+dot(277,180)+label(289,152,(v.type1?v.rPlug:v.rc)+' Ω','','start')+
+      probe(372,112,'pp',373,90,'PP')+label(230,114,'PP','net');
+    return svg(cp+pp+rail(180,24,440)+label(230,169,'PE','net')+
+      line('M40 226H80')+label(27,231,'AC')+rail(226,104,358)+
+      contact(92,226,s.contactor,12)+label(91,211,'K1')+label(232,214,s.contactor?v.volts+' V':'Isolated','net')+
+      rect(358,209,104,33,6)+label(410,231,draw,'net'),258);
+  }
+  const cp=rail(48,44,1157,true)+line('M44 48V202')+
+    dot(44,125,22,'terminal')+
+    (v.pwm?line('M30 131H37V119H51V131H58'):label(44,130,'DC'))+
+    label(62,167,source,'','start')+rect(141,41,50,14)+label(166,78,'1 kΩ')+
+    label(580,30,'CP · Control pilot','net')+
+    probe(79,48,'vg',77,26)+probe(271,48,'cp',269,26)+
+    probe(854,48,'ev',858,26,'CP')+
+    line('M934 37L955 48 934 59Z','solid')+line('M956 36V60')+label(945,79,'D1')+
+    (v.diode?line('M922 48V15H968V48','fault'):'')+
+    line('M1044 48V202M1157 48V82M1157 111V202')+
+    probe(1044,48,'vd',1044,26)+resistor(1044,135,'2.74 kΩ',1)+dot(1044,202)+
+    line('M1157 82l'+(v.ready?0:-18)+' 29')+dot(1157,82,3.4,'terminal')+
+    dot(1157,111,3.4,'terminal')+label(1117,100,'S2')+resistor(1157,162,load,-1);
+  const stationPP=v.fixed?
+    label(211,125,'Tethered lead','net')+label(211,148,'The EVSE knows the cable rating.','note'):
+    label(126,131,'+3.3 V','', 'end')+
+    line('M134 126H345M375 126H414V202')+rect(144,119,44,14)+label(166,155,'1 kΩ')+
+    contact(360,126,s.supply)+probe(269,126,'socket',265,104,'PP')+
+    resistor(414,164,v.rc+' Ω')+dot(414,202);
+  const plugPP=v.type1?
+    line('M785 126H664V145M608 202V189M608 161V145H721V202')+rect(701,119,40,14)+
+    label(721,106,'150 Ω')+dot(664,145)+dot(608,202)+dot(721,202)+
+    resistor(721,173,'330 Ω',-1)+
+    line('M608 161l'+(s.latch?-17:0)+' 28')+dot(608,161,3.4,'terminal')+
+    dot(608,189,3.4,'terminal')+label(622,180,'S3','','start'):
+    line('M785 126H721V202')+resistor(721,164,v.rc+' Ω',-1)+dot(721,202);
+  const vehiclePP=line('M815 126H978')+contact(800,126,s.car)+
+    rect(920,119,42,14)+label(941,106,v.type1?'330 Ω':'1 kΩ')+
+    label(983,131,v.type1?'+5 V':'+3.3 V','','start')+probe(857,126,'pp',858,104)+
+    (v.type1?line('M897 126V202')+resistor(897,165,'2.7 kΩ')+dot(897,126)+dot(897,202):'');
+  const pp=stationPP+plugPP+vehiclePP+label(529,122,'PP · Proximity','net')+
+    label(529,142,v.fixed?'Vehicle only':'Local at each end','note');
+  const pe=rail(202,44,1157)+label(518,190,'PE · Protective earth','net')+
+    line('M1100 202V212M1087 212H1113M1092 217H1108M1097 222H1103')+dot(1100,202)+
+    (s.fault==='short'?line('M314 48V117a9 9 0 0 1 0 18V202','fault')+
+      dot(314,48)+dot(314,202)+label(301,177,'Short','error','end'):'');
+  const power=[242,275].map((y,i)=>
+    label(45,y+5,i?(v.fixed?'L2':'N'):'L1','net')+
+    line(`M64 ${y}H181`)+rail(y,211,900)+contact(196,y,s.contactor)
+  ).join('')+line(s.contactor?'M196 248V269':'M196 241V263','tie')+label(165,263,'K1','net')+
+    label(580,264,s.contactor&&s.supply?v.volts+' V AC':'AC isolated','net')+
+    rect(900,229,257,58,7)+label(982,264,'On-board charger','net')+
+    line('M1067 240V276','divider')+label(1112,264,draw,'reading');
+  return svg(cp+pp+pe+power,304);
 }
+
 const table=(headers,rows)=>'<div class="scroll"><table><thead><tr>'+headers.map(t=>'<th>'+t+'</th>').join('')+
   '</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(t=>'<td>'+t+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 function timing(){
   const rows=bench.log.map(({event,time,s,v},i,log)=>[
     '<button class="sample" data-index="'+i+'" title="Inspect captured signals">'+time.toFixed(0)+' ms ↗</button>',
-    i?'+'+(time-log[i-1].time).toFixed(0)+' ms':'—',event,v.code,volts(v.hi),volts(v.pp),
+    i?'+'+(time-log[i-1].time).toFixed(0)+' ms':'—',event,v.code,volts(v.hi),volts(v.socket),volts(v.pp),
     v.pwm?v.duty.toFixed(1)+'%':'DC',s.contactor?'Closed':'Open'
   ]).reverse();
-  return '<div class="sectionHead"><h2>'+icon('clock')+'Sequence timing</h2><button id="replay" class="btn">'+icon('play')+'Run from start</button></div>'+
-    '<p>Play the sequence at half speed or pause and step through it. Choose a timestamp to hold that event on the scope. Times are simulated. The clock advances during transitions and playback only.</p>'+
-    timingChart()+table(['Time','Δt','Event','State','CP high','PP at EV','PWM','Contactor'],rows)+
+  return '<p>Play the sequence at half speed or pause and step through it. Choose a timestamp to hold that event on the scope. Times are simulated. The clock advances during transitions and playback only.</p>'+
+    timingChart()+table(['Time','Δt','Event','State','CP high','PP at EVSE','PP at EV','PWM','Contactor'],rows)+
     '<h3>Example delays and response limits</h3><p>The demonstration uses one possible sequence. The comparison column uses the historical SAE J1772 October 2017 timing table for Type 1 AC. Other editions and IEC sequences can differ.</p>'+
     table(['Transition','Simulation','SAE 2017 maximum'],[
       ['Vehicle detected → PWM offered','300 ms','No fixed maximum'],
@@ -101,8 +127,7 @@ function timing(){
     ])+'<p>One pilot cycle lasts 1 ms. Pulse width is measured in microseconds, while the events above can span thousands of cycles. The illustrated unplug action completes an orderly stop first.</p>';
 }
 function reference(){
-  return '<h2>'+icon('book')+'AC signalling reference</h2>'+
-    '<p>The electric vehicle supply equipment (EVSE) sets the current ceiling with pulse width. The vehicle signals readiness by changing the load on the control pilot (CP). Both use protective earth (PE) as the voltage reference.</p>'+
+  return '<p>The electric vehicle supply equipment (EVSE) sets the current ceiling with pulse width. The vehicle signals readiness by changing the load on the control pilot (CP). Both use protective earth (PE) as the voltage reference.</p>'+
     '<h3>Reading the pilot</h3>'+table(['State','Nominal CP','Vehicle load after D1','Meaning'],[
       ['A','+12 V','Open circuit','No complete pilot path'],
       ['B','+9 V','2.74 kΩ','Connected, no power requested'],
@@ -117,50 +142,45 @@ function reference(){
     '<p>The slider skips 52 A because the two nominal formulae jump from 51 A to just above 52.5 A. Actual draw can be lower than the advertised ceiling.</p>'+
     '<h3>Proximity and cable rating</h3><p>A J1772 Type 1 inlet senses plug insertion and release through the local proximity circuit. The detachable example adds a Type 2 station socket. Its proximity pilot (PP) reads a coding resistor to cap the offer. A Type 2 to Type 2 lead has a code at each end.</p>'+
     table(['Cable','PP to PE','Example Type 2 input'],Object.entries(Pilot.ratings).map(([a,r])=>[a+' A',r+' Ω',volts(3.3*r/(1000+r))]))+
-    '<p>These voltages assume 3.3 V and a 1 kΩ pull-up. The resistance encodes the rating. Type 1 uses a different divider, shown in Circuits.</p>'+
+    '<p>These voltages assume 3.3 V and a 1 kΩ pull-up. The resistance encodes the rating. The Type 1 vehicle uses 5 V through 330 Ω with a 2.7 kΩ pull-down. The plug presents 150 Ω when latched and 480 Ω when S3 opens.</p>'+
+    '<h3>Which signal changes first?</h3>'+
+    '<p>Each end detects its own plug through PP. With a detachable cable you can connect either end first. CP only reaches the vehicle once both ends are in place. A tethered lead already has a permanent station connection.</p>'+
+    '<p>Within one connector, protective earth makes first. PP can make before CP or together with it. The contacts separate in reverse order. Use the arrow beside Play sequence to compare both cases. The example groups the power and earth contacts with PP and uses an illustrative 150 ms gap when PP leads. Pressing the Type 1 latch changes PP while the plug is still seated.</p>'+
+    '<h3>Reading the circuit</h3><p>The test points show the high plateau or DC level. D1 blocks negative current. K1 switches both AC conductors independently of PE. AC can still be present after the EV stops drawing current, until K1 opens.</p>'+
     '<h3>Model and sources</h3><p>The example assumes full advertised current at unity power factor, single-phase 230 V for the socketed setups and 240 V for tethered Type 1. Cable rating changes are hypothetical comparisons. The generator, switches and traces are idealised. Wiring resistance, edge shape, tolerances, protection checks, mechanical locks, digital communication and DC charging are outside the simulation.</p>'+
     '<p>This teaching model is unsuitable for wiring or compliance decisions. Consult the applicable standards and their current revisions.</p>'+
     '<ul><li><a href="https://doi.org/10.4271/J1772_202401">SAE J1772 · January 2024 ↗</a> — North American conductive charge coupler.</li>'+
     '<li><a href="https://doi.org/10.4271/J1772_201710">SAE J1772 · October 2017 ↗</a> — historical AC response times and pilot states.</li><li><a href="https://doi.org/10.4271/J1772_201001">SAE J1772 · January 2010 ↗</a> — proximity and duty-cycle examples.</li>'+
     '<li><a href="https://webstore.iec.ch/en/publication/33644">IEC 61851-1 · 2017 ↗</a> — Annex A pilot signalling and Annex B proximity.</li>'+
+    '<li><a href="https://webstore.iec.ch/en/publication/59922">IEC 62196-1 · 2022 ↗</a> — contact sequencing, section 6.8.</li>'+
     '<li><a href="https://www.ti.com/lit/ug/tidufe6a/tidufe6a.pdf">Texas Instruments TIDUFE6A ↗</a> — equivalent circuits and Type 2 resistor coding, sections 2.2.1 and 2.2.3.</li></ul>';
 }
-function showTrace(key,snapshot){
-  held=snapshot;
-  if(key)probes.add(key);
-  probes.add('cp');probes.add('pp');
-  pointer=null;history.pushState(null,'','#simulator');route();
-  $('scope').scrollIntoView({block:'nearest'});
+function renderTiming(){
+  if(!$('timing').open)return;
+  const details=$('timing').querySelector('.detail');
+  details.innerHTML=timing();
+  $('zoomTime').onclick=()=>{stopZoom=!stopZoom;renderTiming()};
+  moveTimingCursor();
+  for(const mark of all('.timeMark'))mark.onclick=()=>{
+    playExample(bench);
+    bench.advance(+mark.dataset.time);
+    paused=bench.demo;held=null;render();
+    $('step').focus({preventScroll:true});
+    window.scrollTo(0,0);
+  };
+  for(const sample of all('.sample'))sample.onclick=()=>{
+    if(bench.demo)paused=true;
+    held=bench.log[+sample.dataset.index].v;
+    probes.add('cp');probes.add('pp');
+    pointer=null;render();
+    $('scope').scrollIntoView({block:'nearest'});
+  };
 }
-function renderDetails(view,s,v){
-  const el=$(view);
-  if(view==='circuits'){
-    el.innerHTML=circuit(s,v);
-    for(const g of all('.tap')){
-      g.onclick=()=>showTrace(g.dataset.key,null);
-      g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();g.onclick()}};
-    }
-    $('backScope').onclick=()=>showTrace(null,null);
-  }else if(view==='timing'){
-    el.innerHTML=timing();
-    $('zoomTime').onclick=()=>{stopZoom=!stopZoom;render()};
-    moveTimingCursor();
-    for(const mark of all('.timeMark'))mark.onclick=()=>{
-      bench.sequence();
-      bench.advance(+mark.dataset.time);paused=bench.demo;held=null;render();
-    };
-    $('replay').disabled=bench.demo||!!bench.queue.length;
-    $('replay').onclick=()=>$('play').click();
-    for(const sample of all('.sample'))sample.onclick=()=>{
-      if(bench.demo)paused=true;
-      showTrace(null,bench.log[+sample.dataset.index].v);
-    };
-  }else if(!el.innerHTML)el.innerHTML=reference();
-}
-
+$('timing').ontoggle=renderTiming;
+$('reference').querySelector('.detail').innerHTML=reference();
 
 let stopZoom=false;
-function timeX(t){return stopZoom?160+(t-5100)*2:160+t/8}
+function timeX(t){return stopZoom?160+(t-5100)*1.68:160+t/8}
 function moveTimingCursor(){
   const mark=$('timeNow');
   if(!mark)return;
@@ -171,23 +191,24 @@ function moveTimingCursor(){
 function timingChart(){
   const example=new Pilot.Bench();
   Object.assign(example.s,bench.s);
-  example.sequence();example.advance(6550);
+  playExample(example);example.advance(6550);
   const tracks=[
     ['CP high',e=>(e.v.hi-6)/6,'#ffc731'],
+    ...(example.s.mode!=='fixed'?[['PP at EVSE',e=>e.v.socket/3.3,'#fa99cd']]:[]),
     ['PP at EV',e=>e.v.pp/5,'#51dafa'],
     ['PWM enabled',e=>+e.v.pwm,'#b69bff'],
     ['S2 closed',e=>+e.s.request,'#91df90'],
     ['Contactor',e=>+e.s.contactor,'#f7a672'],
     ['AC draw',e=>+e.v.charging,'#f9fafd']
   ];
-  const start=stopZoom?5100:0,stop=stopZoom?5520:6720;
+  const start=stopZoom?5100:0,stop=stopZoom?5600:6720;
   let diagram='<svg viewBox="0 0 1060 310" role="img" aria-label="Worked example of the charging sequence over time">';
-  for(let t=start;t<=stop;t+=stopZoom?50:800){
+  for(let t=start;t<=stop;t+=stopZoom?100:800){
     const x=timeX(t);
     diagram+='<path stroke="#343c46" d="M'+x+' 18V274"/><text x="'+x+'" y="295" text-anchor="middle">'+(stopZoom?'+'+(t-5200)+' ms':(t/1000).toFixed(1)+' s')+'</text>';
   }
   tracks.forEach(([name,fn,colour],i)=>{
-    const y=51+i*43;
+    const y=49+i*(216/(tracks.length-1));
     const events=example.log.filter(e=>e.time>start&&e.time<stop);
     const val=e=>y-26*fn(e);
     let d='M160 '+val(example.log.filter(e=>e.time<=start).at(-1));
@@ -199,7 +220,8 @@ function timingChart(){
   const steps=example.log.filter(e=>e.time>=start&&e.time<stop&&e.time<6550).map(e=>
     '<button class="timeMark btn" data-time="'+e.time+'">'+e.event+'</button>').join('');
   return '<div class="sectionHead"><h3>Example waveform envelopes</h3><button class="btn" id="zoomTime">'+icon(stopZoom?'shrink':'expand')+(stopZoom?'Full cycle':'Zoom into stop')+'</button></div>'+
-    '<div class="timingPlot">'+diagram.replaceAll('+-','−')+'</div><p>CP spans 6–12 V and PP spans 0–5 V. Lower tracks show on and off. '+
+    '<div class="timingPlot">'+diagram.replaceAll('+-','−')+'</div><p>CP spans 6–12 V. Vehicle PP spans 0–5 V. '+
+    (example.s.mode==='fixed'?'':'Socket PP spans 0–3.3 V. ')+'Lower tracks show on and off. '+
     (stopZoom?'Zero marks the stop command. ':'')+'Select a step below to load the example and pause there.</p>'+
     '<div class="marks">'+steps+'</div><h3>Event log</h3>';
 }

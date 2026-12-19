@@ -2,8 +2,11 @@
 const $=id=>document.getElementById(id);
 const all=q=>[...document.querySelectorAll(q)];
 const icons={
-  monitor:'M3 3h18v13H3z M12 16v5 M8 21h8 M6 10h3l2-4 3 7 2-3h2',
-  circuit:'M2 7h5v10H2z M17 7h5v10h-5z M7 12h10 M12 12v8 M10 20h4',
+  station:'M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h16M11 7l-4 5h5l-3 5M16 8h2a3 3 0 0 1 3 3v5a2 2 0 0 1-4 0v-3',
+  lead:'M5 8v8a4 4 0 0 0 8 0V8a3 3 0 0 1 6 0v7M2 4h6v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM4 2v2M6 2v2M16 15h6v4h-6zM18 19v3M20 19v3',
+  vehicle:'M3 10l2-5h14l2 5M3 10h18l1 3v5H2v-5zM3 18v2h3v-2M18 18v2h3v-2M5 14h2M17 14h2',
+  down:'M6 9l6 6 6-6',
+  probe:'M12 5a7 7 0 1 1 0 14 7 7 0 0 1 0-14 M12 2v5M12 17v5M2 12h5M17 12h5M12 12h.01',
   clock:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M12 6v6l4 2',
   book:'M12 6Q8 3 2 5v15q5-2 10 0 5-2 10 0V5q-6-2-10 1v14',
   reset:'M3 10a9 9 0 1 1 2 8 M3 4v6h6',
@@ -32,7 +35,7 @@ function theme(dark){
 try{theme(localStorage.getItem('pilotTheme')==='dark')}catch{}
 $('theme').onclick=()=>theme(!document.documentElement.classList.contains('dark'));
 const bench=new Pilot.Bench();
-let view='simulator',paused=false,held=null,zoom=false,lastTick=performance.now();
+let paused=false,held=null,zoom=false,lastTick=performance.now();
 const channels={
   cp:['CP','Control pilot at EVSE','#ffd344'],pp:['PP','Proximity at vehicle','#50dafa'],
   vg:['Vg','Generator before 1 kΩ','#d2a2ff'],ev:['CP · EV','Vehicle inlet','#ff916e'],
@@ -49,6 +52,10 @@ function explain(s,v){
   if(v.code==='F')return 'The station drives a steady <b>-12 V</b> to signal that AC is unavailable.';
   if(v.diode)return 'The diode is bypassed. The negative half falls short of -12 V, so the station blocks AC.';
   if(v.code==='D')return 'The EV selects 270 Ω in parallel with 2.74 kΩ. This station has no ventilation provision, so AC stays off.';
+  if(s.partial){
+    const car=s.partial==='car', pp=car?v.pp:v.socket;
+    return (car?'Vehicle':'EVSE')+' PP reads <b>'+volts(pp)+'</b> through the local plug. CP is open at this end, so the station sees <b>+12 V</b>.';
+  }
   if(!s.supply && !s.car)return 'Plug in either end to begin. The station sees an open pilot at <b>+12 V</b>.';
   if(!s.supply)return 'The car detects its plug through PP at <b>'+volts(v.pp)+'</b>. The station still sees an open CP.';
   if(!s.car)return v.fixed?'The tethered lead carries <b>+12 V</b>. Plug it into the car to load the pilot.':'The station reads <b>'+v.rc+' Ω</b> on PP and recognises a '+s.cable+' A cable. CP stays at +12 V until the car connects.';
@@ -59,32 +66,56 @@ function explain(s,v){
   if(!s.contactor)return 'S2 is closed. The station sees state C and checks the pilot before closing its contactor.';
   return 'The EV pulls CP to <b>'+volts(v.hi)+'</b> to request power. The EVSE advertises <b>'+v.amps+' A</b> through a <b>'+v.duty.toFixed(1)+'%</b> duty cycle.';
 }
-let physical=[1,1],frame;
-function drawWire(left,right){
-  const x=236+61*(1-left), y=132+6*(1-left), a=762-114*(1-right), b=92+14*(1-right);
-  $('leftPlug').setAttribute('transform','translate('+x+' '+y+')');
-  $('rightPlug').setAttribute('transform','translate('+a+' '+b+')');
-  const start=x+56, end=a-56, span=end-start, mid=start+span*.52;
-  $('wire').setAttribute('d',[
-    'M',start,y+33,
-    'C',start+span*.21,233,mid-span*.24,142,mid,166,
-    'S',end-span*.19,191,end,b+33
-  ].join(' '));
-  $('leftPlug').style.setProperty('--nose',Math.min(1,4*(1-left)));
-  $('rightPlug').style.setProperty('--nose',Math.min(1,4*(1-right)));
-  physical=[left,right];
+const phone=matchMedia('(max-width: 600px)');
+const modes=Array.from($('mode').options,option=>option.text);
+function labelCables(){
+  const names=phone.matches?['Type 2 → 1','Fixed → 1','Type 2 → 2']:modes;
+  names.forEach((name,i)=>$('mode').options[i].text=name);
 }
-function cable(s){
-  cancelAnimationFrame(frame);
-  const [from,to]=physical,start=performance.now(),l=+s.supply,r=+s.car;
-  if((from===l && to===r)||matchMedia('(prefers-reduced-motion: reduce)').matches)return drawWire(l,r);
-  function move(t){
-    const p=1-(1-Math.min(1,(t-start)/330))**3;
-    drawWire(from+(l-from)*p,to+(r-to)*p);
-    if(p<1)frame=requestAnimationFrame(move);
-  }
-  frame=requestAnimationFrame(move);
+labelCables();
+phone.onchange=labelCables;
+const narrow=matchMedia('(max-width: 940px)');
+function renderCircuit(s,v){
+  const focus=document.activeElement.dataset.key;
+  const compact=narrow.matches&&!$('drawing').classList.contains('expanded');
+  $('drawing').innerHTML=circuit(s,v,compact);
+  if(focus)$('drawing').querySelector('[data-key="'+focus+'"]')?.focus({preventScroll:true});
 }
+function toggleProbe(key){
+  if(probes.has(key)){if(probes.size>1)probes.delete(key)}
+  else probes.add(key);
+}
+function tap(e){
+  const point=e.target.closest('.tap');
+  if(!point)return;
+  e.preventDefault();
+  if(held){held=null;probes.add(point.dataset.key)}
+  else toggleProbe(point.dataset.key);
+  renderScope(Pilot.signals(bench.s));
+}
+$('drawing').onclick=tap;
+$('drawing').onkeydown=e=>{if(e.key==='Enter'||e.key===' ')tap(e)};
+$('diagramSize').onclick=()=>{
+  const expanded=$('drawing').classList.toggle('expanded');
+  $('diagramSize').setAttribute('aria-expanded',expanded);
+  $('diagramSize').innerHTML=icon(expanded?'shrink':'expand')+(expanded?'Overview':'Full circuit');
+  render();
+};
+narrow.onchange=()=>{if($('drawing').classList.contains('expanded'))$('diagramSize').click();else render()};
+const ppFirst=()=>$('contacts').value==='early';
+function playExample(target){target.sequence($('first').value,ppFirst())}
+function showOptions(show){
+  $('orders').hidden=!show;
+  $('options').setAttribute('aria-expanded',show);
+}
+$('options').onclick=()=>showOptions($('orders').hidden);
+document.addEventListener('click',e=>{
+  if(!e.target.closest('.playback'))showOptions(false);
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('orders').hidden){showOptions(false);$('options').focus()}
+});
+$('first').onchange=$('contacts').onchange=()=>renderTiming();
 function render(){
   const s=bench.s,v=Pilot.signals(s),busy=bench.queue.length>0;
   $('state').textContent=v.code==='!'?'Invalid':'State '+v.code;
@@ -94,18 +125,17 @@ function render(){
   $('why').innerHTML=explain(s,v);
   $('kw').textContent=v.kw.toFixed(2);
   $('ac').textContent=v.charging?v.volts+' V × '+v.amps+' A':v.pwm?v.amps+' A available':'AC off';
-  $('led').style.fill=v.charging?'#43f7a5':s.fault!=='none'?'#ff605d':'#66c8ff';
-  $('flow').style.display=v.charging?'':'none';
-  $('trigger').style.display=v.type1?'':'none';
-  $('trigger').setAttribute('transform','translate(0 '+(s.latch?6:0)+')');
-  cable(s);
+  renderCircuit(s,v);
   btn('supply',v.fixed?'plug':s.supply?'unplug':'plug',v.fixed?'Tethered':s.supply?'Unplug EVSE':'Plug in EVSE',busy||v.fixed);
   btn('car',s.car?'unplug':'plug',s.car?'Unplug EV':'Plug in EV',busy);
-  all('.wall')[0].disabled=$('supply').disabled;all('.auto')[0].disabled=busy;
   btn('charge',s.request?'stop':'bolt',s.request?'Stop charging':'Start charging',busy||!v.pwm||s.fault!=='none'||s.latch);
   btn('play',!bench.demo||paused?'play':'pause',!bench.demo?'Play sequence':paused?'Resume':'Pause',busy&&!bench.demo);
   $('progress').hidden=$('step').hidden=$('exit').hidden=!bench.demo;
-  $('settings').disabled=busy;
+  $('settings').disabled=$('mode').disabled=$('options').disabled=busy;
+  $('options').hidden=bench.demo;
+  $('first').disabled=v.fixed;
+  $('first').labels[0].hidden=$('first').hidden=v.fixed;
+  if(busy)showOptions(false);
   if(bench.demo)$('progress').firstElementChild.style.width=bench.time/65.5+'%';
   $('mode').value=s.mode;$('fault').value=s.fault;
   $('limit').max=v.fixed?80:63;$('max').textContent=$('limit').max+' A';
@@ -121,15 +151,13 @@ function render(){
   });
 
   renderScope(held||v);
-  if(view!=='simulator')renderDetails(view,s,v);
+  renderTiming();
 }
 function startClock(){lastTick=performance.now();render()}
 for(const end of ['car','supply'])$(end).onclick=()=>{
-  if(bench.s[end])bench.stop(end);else bench.connect(end);
+  if(bench.s[end])bench.stop(end,false,ppFirst());else bench.connect(end,ppFirst());
   startClock();
 };
-all('.wall')[0].onclick=()=>$('supply').click();
-all('.auto')[0].onclick=()=>$('car').click();
 $('charge').onclick=()=>{if(bench.s.request)bench.stop();else bench.start();startClock()};
 $('latch').onchange=e=>{
   if(e.target.checked)bench.stop(null,true);
@@ -163,12 +191,14 @@ $('reset').onclick=()=>{
 };
 $('play').onclick=()=>{
   if(bench.demo)paused=!paused;
-  else{paused=false;held=null;stopZoom=false;bench.sequence()}
+  else{paused=false;held=null;stopZoom=false;playExample(bench)}
   startClock();
 };
 $('exit').onclick=()=>{
   bench.demo=false;paused=false;bench.queue=[];
   bench.s.request=bench.s.contactor=false;
+  if(bench.s.partial){bench.s[bench.s.partial]=false;bench.s.partial=null}
+  bench.s.latch=false;
   bench.s.pwm=bench.s.car&&bench.s.supply;
   bench.record('Playback stopped');render();
 };
@@ -183,7 +213,7 @@ function tick(){
     const prev=bench.log.at(-1);
     bench.advance(Math.min(now-lastTick,80)*(bench.demo ? .5 : 1));
     if(prev!==bench.log.at(-1))render();
-    if(view==='timing'&&bench.demo)moveTimingCursor();
+    if($('timing').open&&bench.demo)moveTimingCursor();
     $('progress').firstElementChild.style.width=Math.min(100,bench.time/65.5)+'%';
   }
   lastTick=now;
@@ -211,8 +241,7 @@ function renderScope(v){
       el=document.createElement('button');el.id='probe-'+key;el.className='probe';
       el.style.setProperty('--c',c);
       el.onclick=()=>{
-        if(probes.has(key)){if(probes.size>1)probes.delete(key)}
-        else probes.add(key);
+        toggleProbe(key);
         renderScope(display);
       };
       $('channels').append(el);
@@ -223,6 +252,7 @@ function renderScope(v){
     el.setAttribute('aria-pressed',probes.has(key));
     el.innerHTML=label+(probes.has(key)?'<span>'+(values?volts(values[0]):'open')+'</span>':'');
   }
+  for(const g of all('.tap'))g.setAttribute('aria-pressed',probes.has(g.dataset.key));
   draw();
 }
 function draw(){
@@ -309,24 +339,17 @@ $('expand').onclick=()=>{
   $('expand').setAttribute('aria-label',$('expand').title);
   $('expand').innerHTML=icon(zoom?'shrink':'expand');
   document.body.style.overflow=zoom?'hidden':'';
-  for(const el of all('header,.stage,.controls,footer'))el.inert=zoom;
+  for(const el of all('header,.stage,.controls,.extra'))el.inert=zoom;
 };
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&zoom)$('expand').click()});
 new ResizeObserver(draw).observe(canvas);
-function route(){
-  if(zoom)$('expand').click();
-  view=all('.view').some(el=>el.id===location.hash.slice(1))?location.hash.slice(1):'simulator';
-  for(const el of all('.view'))el.hidden=el.id!==view;
-  for(const a of all('nav a')){
-    const active=a.hash==='#'+view;
-    a.classList.toggle('active',active);
-    if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+document.addEventListener('DOMContentLoaded',()=>{
+  // Old links still land on the appropriate part of the single simulator.
+  const section=location.hash.slice(1);
+  if(['timing','reference'].includes(section))$(section).open=true;
+  render();
+  if(['simulator','circuits'].includes(section)){
+    history.replaceState(null,'',location.pathname+location.search);
+    window.scrollTo(0,0);
   }
-  render();window.scrollTo(0,0);
-}
-all('a[href^="#"]').forEach(el=>el.onclick=e=>{
-  if(e.ctrlKey||e.metaKey||e.shiftKey)return;
-  e.preventDefault();history.pushState(null,'',el.hash);route();
 });
-window.addEventListener('hashchange',route);
-document.addEventListener('DOMContentLoaded',route);

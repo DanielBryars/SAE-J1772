@@ -6,11 +6,13 @@
   const dutyFor = amps => amps <= 51 ? amps / 0.6 : 64 + amps / 2.5;
   const initial = (mode='mixed', live=true) => ({
     mode, supply:mode==='fixed'||live, car:live, request:live, contactor:live,
-    pwm:live, latch:false, fault:'none', limit:32, cable:32
+    pwm:live, partial:null, latch:false, fault:'none', limit:32, cable:32
   });
   function signals(s) {
     const fixed=s.mode==='fixed', type1=s.mode!=='type2';
-    const joined=s.supply && s.car, fault=s.fault;
+    // During partial insertion or withdrawal PP is present, but CP is open.
+    const cpSupply=s.supply && s.partial!=='supply', cpCar=s.car && s.partial!=='car';
+    const joined=cpSupply && cpCar, fault=s.fault;
     const short=fault==='short', off=fault==='off', diode=joined && fault==='diode';
     const vent=joined && fault==='vent' && !s.latch && s.pwm;
     const pwm=joined && s.pwm && !off && !short;
@@ -37,7 +39,7 @@
       ev:joined?[hi,lo]:null, vd:joined?[Math.max(0,hi-vd),diode?lo:pwm?0:Math.max(0,hi-vd)]:null,
       socket:fixed?null:[socket,socket]
     };
-    return {fixed,type1,joined,diode,ready,code,load,hi,lo,rc,rPlug,pp,socket,amps,duty,pwm,
+    return {fixed,type1,cpSupply,cpCar,joined,diode,ready,code,load,hi,lo,rc,rPlug,pp,socket,amps,duty,pwm,
       charging,volts,title,traces,kw:charging?volts*amps/1000:0};
   }
   class Bench {
@@ -62,10 +64,18 @@
       }
       this.time=end;
     }
-    connect(end) {
-      const s=this.s;
+    connect(end,ppFirst=false) {
+      const s=this.s, name=end==='car'?'Vehicle':'EVSE';
       s[end]=true;
-      this.record(end==='car'?'Vehicle plugged in':'EVSE plugged in');
+      if(ppFirst){
+        s.partial=end;
+        this.record(name+' PP connected');
+        this.after(150,()=>this.connect(end));
+        return;
+      }
+      const staged=s.partial===end;
+      s.partial=null;
+      this.record(name+(staged?' CP connected':' plugged in'));
       if(s.supply && s.car && !['off','short'].includes(s.fault)){
         this.after(300,()=>{s.pwm=true;this.record('PWM enabled')});
       }
@@ -76,7 +86,7 @@
       s.request=true;this.record('S2 closed');
       this.after(450,()=>{s.contactor=true;this.record('Contactor closed')});
     }
-    stop(end,press=false) {
+    stop(end,press=false,ppFirst=false) {
       const s=this.s, v=signals(s);
       const latch=v.type1 && (press||end==='car') && !s.latch;
       if(latch){s.latch=true;this.record('S3 opened')}
@@ -86,11 +96,18 @@
         delay+=60;
         this.after(delay,()=>{s.contactor=false;this.record('Contactor opened')});
       }
-      if(end)this.after(delay+100,()=>{
-        s[end]=false;s.pwm=false;
-        if(end==='car')s.latch=false;
-        this.record(end==='car'?'Vehicle unplugged':'EVSE unplugged');
-      });
+      if(end){
+        const name=end==='car'?'Vehicle':'EVSE';
+        if(ppFirst)this.after(delay+100,()=>{
+          s.partial=end;s.pwm=false;
+          this.record(name+' CP disconnected');
+        });
+        this.after(delay+(ppFirst?250:100),()=>{
+          s[end]=false;s.pwm=false;s.partial=null;
+          if(end==='car')s.latch=false;
+          this.record(name+(ppFirst?' PP disconnected':' unplugged'));
+        });
+      }
       this.advance(0);
     }
     fault(name) {
@@ -99,15 +116,18 @@
       s.pwm=s.car&&s.supply&&!['short','off'].includes(name);
       this.record(({none:'Fault cleared',diode:'Diode bypassed',vent:'Ventilation requested',off:'Generator at -12 V',short:'CP shorted to PE'})[name]);
     }
-    sequence() {
+    sequence(first='supply',ppFirst=true) {
       const {mode,limit,cable}=this.s;
       this.reset(mode);Object.assign(this.s,{limit,cable});this.log=[];this.record('Initial state');
       this.demo=true;
-      if(mode!=='fixed')this.after(450,()=>this.connect('supply'));
-      this.after(1150,()=>this.connect('car'));
+      // Keep the end of each insertion fixed so both examples offer PWM at 1450 ms.
+      const lead=ppFirst?150:0;
+      if(mode!=='fixed')this.after(450-lead,()=>this.connect(first,ppFirst));
+      const last=mode==='fixed'||first==='supply'?'car':'supply';
+      this.after(1150-lead,()=>this.connect(last,ppFirst));
       this.after(2300,()=>this.start());
-      this.after(5200,()=>this.stop('car'));
-      if(mode!=='fixed')this.after(6200,()=>this.stop('supply'));
+      this.after(5200,()=>this.stop('car',false,ppFirst));
+      if(mode!=='fixed')this.after(6200,()=>this.stop('supply',false,ppFirst));
       this.after(6550,()=>{this.demo=false;this.record('Sequence complete')});
     }
   }
