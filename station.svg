@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 256">
+<defs>
+<linearGradient id="rim" x2=".1" y2="1"><stop stop-color="#eef2f5"/><stop offset=".12" stop-color="#adb6bf"/><stop offset=".32" stop-color="#919aa4"/><stop offset=".8" stop-color="#b2bbc2"/><stop offset="1" stop-color="#545e66"/></linearGradient>
+<linearGradient id="edge"><stop stop-color="#8e969e"/><stop offset=".14" stop-color="#e6eaed"/><stop offset=".75" stop-color="#d2d8de"/><stop offset="1" stop-color="#646c76"/></linearGradient>
+<linearGradient id="face" x2=".35" y2="1"><stop stop-color="#fff"/><stop offset=".55" stop-color="#f4f6f8"/><stop offset="1" stop-color="#ced4da"/></linearGradient>
+<linearGradient id="panel" x2=".7" y2="1"><stop stop-color="#4c545e"/><stop offset=".18" stop-color="#1d242d"/><stop offset=".5" stop-color="#313842"/><stop offset=".51" stop-color="#262c34"/><stop offset="1" stop-color="#0f1318"/></linearGradient>
+<radialGradient id="shadow"><stop stop-opacity=".33"/><stop offset="1" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="105" cy="237" rx="105" ry="13" fill="url(#shadow)"/>
+<rect x="48" y="18" width="139" height="199" rx="32" fill="#303841"/>
+<rect x="39" y="10" width="142" height="213" rx="35" fill="url(#rim)" stroke="#89919a"/>
+<rect x="28" y="11" width="142" height="213" rx="35" fill="url(#edge)" stroke="#8d96a0"/>
+<rect x="24" y="11" width="140" height="213" rx="35" fill="url(#face)" stroke="#a5adb7"/>
+<rect x="27" y="14" width="134" height="206" rx="32" fill="none" stroke="#fff" stroke-width="2" opacity=".7"/>
+<rect x="48" y="35" width="92" height="101" rx="20" fill="url(#rim)"/>
+<rect x="49" y="37" width="90" height="97" rx="19" fill="url(#panel)" stroke="#141c20" stroke-width="2"/>
+<path d="M97 55L78 83H91L89 99L109 72H96Z" fill="#f5f8fa"/>
+<rect x="69" y="112" width="50" height="5" rx="2.5" fill="#080b0e"/>
+<g fill="#a8b0b7"><circle cx="84" cy="187" r="2"/><circle cx="93" cy="187" r="2"/><circle cx="102" cy="187" r="2"/></g>
+<path d="M179 126L194 128 194 181 179 184Z" fill="url(#panel)"/>
+<ellipse cx="193" cy="155" rx="10" ry="27" fill="#12191e" stroke="#585f67" stroke-width="3"/>
+<path d="M177 116L197 115 202 120 178 124Z" fill="#292f37"/>
+</svg>

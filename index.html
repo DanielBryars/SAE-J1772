@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Connect an EV, measure the control pilot and proximity voltages, and explore AC charging with an interactive SAE J1772 and IEC 61851 simulator.">
+<title>Pilot Lab · SAE J1772 simulator</title>
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="style.css">
+<script defer src="model.js"></script>
+<script defer src="app.js"></script>
+<script defer src="details.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="#simulator"><img src="logo.svg" alt="" width="36" height="36">Pilot Lab <span>SAE J1772</span></a>
+    <nav aria-label="Main">
+      <a href="#simulator" data-i="monitor">Simulator</a>
+      <a href="#circuits" data-i="circuit">Circuits</a>
+      <a href="#timing" data-i="clock">Timing</a>
+      <a href="#reference" data-i="book">Reference</a>
+    </nav>
+    <div class="actions"><button id="reset" data-i="reset" title="Reset to disconnected">Reset</button><button class="icon" id="theme" aria-label="Toggle dark theme" data-i="moon"></button></div>
+  </div>
+</header>
+<main class="wrap">
+  <h1 class="sr">SAE J1772 interactive AC charging simulator</h1>
+  <section class="card stage" aria-label="Cable connections">
+    <div class="statusbar">
+      <div class="state" aria-live="polite"><strong id="state"></strong><b id="title"></b><span id="relay"></span></div>
+      <div class="actions">
+        <button id="play" class="btn ink"></button>
+        <button id="step" class="btn icon" data-i="next" title="Advance to next sequence event" aria-label="Next event" hidden></button>
+        <button id="exit" class="btn icon" data-i="close" title="End sequence" aria-label="End sequence" hidden></button>
+      </div>
+    </div>
+    <div id="progress" hidden><div></div></div>
+    <div id="scene">
+      <svg viewBox="0 0 1160 220" aria-hidden="true" width="1160" height="220" id="illustration">
+        <defs>
+          <linearGradient id="grip" x2="0" y2="1"><stop stop-color="#555e68"/><stop offset=".23" stop-color="#343d47"/><stop offset=".7" stop-color="#161b20"/><stop offset="1" stop-color="#0c1014"/></linearGradient>
+          <linearGradient id="trim" x2="0" y2="1"><stop stop-color="#ffea8e"/><stop offset=".35" stop-color="#ffcc2f"/><stop offset="1" stop-color="#d89800"/></linearGradient>
+          <path id="wire"/><g id="plug"><g style="opacity:var(--nose,1)">
+            <path d="M-18 -11H1V11H-18Q-21 0-18-11" fill="#666e76"/>
+            <path d="M-18 -7H-2M-18 6H-2" stroke="#353a41" stroke-width="3"/>
+            </g><path d="M27 5L64 29 57 41 25 23Z" fill="url(#grip)"/>
+            <path d="M2 -15H27Q33 -15 37 -8L55 24 44 35 24 16H2Z" fill="url(#grip)" stroke="#090f15"/>
+            <path d="M14 -11H26Q30 -11 33 -6L48 18" stroke="#6b747d" fill="none" stroke-width="2"/>
+            <rect x="1" y="-16" height="33" width="7" rx="2" fill="url(#trim)"/>
+            <path d="M50 23L43 31M54 25L47 34M58 28L51 36" stroke="#5d6269" stroke-width="2"/>
+          </g>
+        </defs>
+        <image href="station.svg" x="83" y="9" width="168" height="203"/>
+        <rect id="led" x="138" y="98" width="39" height="3.5" rx="2"/>
+        <image href="vehicle.svg" x="688" y="21" width="441" height="183"/>
+        <g fill="none" stroke-linecap="round">
+          <use href="#wire" stroke="#090b0f" stroke-width="14"/>
+          <use href="#wire" stroke="#232930" stroke-width="12"/>
+          <use href="#wire" stroke="#596068" transform="translate(0 -3)" stroke-width="2"/>
+          <use href="#wire" id="flow" stroke="#ffd13b" stroke-width="4" stroke-dasharray="14 26"/>
+        </g>
+        <g id="leftPlug"><use href="#plug"/></g>
+        <g id="rightPlug"><use href="#plug" transform="scale(-1 1)"/><path id="trigger" d="M-32 -14L-27 -21H-9V-15" fill="#21262c"/></g>
+      </svg>
+      <div id="power"><div><span data-i="bolt"></span><b id="kw"></b> kW</div><small id="ac"></small></div>
+      <button class="target wall" aria-label="Toggle EVSE plug"></button>
+      <button class="target auto" aria-label="Toggle vehicle plug"></button>
+    </div>
+    <div class="plugs">
+      <button class="btn" id="supply"></button>
+      <button class="btn yellow" id="charge"></button>
+      <button class="btn" id="car"></button>
+    </div>
+    <div class="insight"><span data-i="info"></span><span id="why"></span></div>
+  </section>
+  <div id="simulator" class="view">
+    <section class="card scope" id="scope" aria-label="Oscilloscope">
+      <div class="scopeHead">
+        <h2 data-i="wave">Oscilloscope</h2>
+        <span id="live"></span>
+        <div class="actions">
+          <select id="speed" aria-label="Time per division">
+            <option value="50">50 µs/div</option><option value="100">100 µs/div</option><option selected value="250">250 µs/div</option><option value="500">500 µs/div</option><option value="1000">1 ms/div</option>
+          </select>
+          <button class="icon" id="freeze" title="Freeze traces" aria-label="Freeze traces" data-i="pause"></button>
+          <button class="icon" id="expand" title="Expand oscilloscope" aria-label="Expand oscilloscope" data-i="expand"></button>
+        </div>
+      </div>
+      <div class="plot" tabindex="0" role="slider" aria-label="Time cursor in microseconds" aria-valuemin="0" aria-valuenow="0" aria-valuemax="2500">
+        <canvas id="screen"></canvas><output id="cursor" hidden></output>
+      </div>
+      <div id="channels"></div>
+      <div class="stats">
+        <div>Frequency<b id="freq"></b></div><div>Duty cycle<b id="duty"></b></div>
+        <div>High time<b id="high"></b></div><div>Low time<b id="low"></b></div>
+      </div>
+    </section>
+    <section class="card controls">
+      <h2 data-i="sliders">Controls</h2>
+      <fieldset id="settings">
+        <label class="line" for="mode">Connection</label>
+        <select id="mode">
+          <option value="mixed">Type 2 → Type 1 (J1772)</option>
+          <option value="fixed">Tethered → Type 1 (J1772)</option>
+          <option value="type2">Type 2 → Type 2 (IEC)</option>
+        </select>
+        <label for="limit" class="line">EVSE current limit <output id="amps"></output></label>
+        <input id="limit" type="range" min="6" max="80" value="32" step="1">
+        <div class="limits"><span>6 A</span><span id="max">80 A</span></div>
+        <div id="rating"><span class="line">Cable rating <output id="ohms"></output></span>
+          <div class="segment" role="group" aria-label="Cable rating"></div>
+        </div>
+        <label id="latchRow" class="line" for="latch">Press release latch <input type="checkbox" role="switch" id="latch"></label>
+        <label class="line" for="fault">Fault simulation</label>
+        <select id="fault"><option value="none">No fault</option><option value="vent">D · Ventilation required</option><option value="short">E · CP short to PE</option><option value="off">F · EVSE unavailable</option><option value="diode">Vehicle diode shorted</option></select>
+      </fieldset>
+    </section>
+  </div>
+  <section id="circuits" class="view card detail" hidden></section>
+  <section id="timing" class="view card detail" hidden></section>
+  <section id="reference" class="view card detail" hidden></section>
+  <footer>AC pilot simulation <span>·</span> Idealised signals referenced to PE <a href="#reference">Model &amp; sources ↗</a></footer>
+</main>
+</body></html>
