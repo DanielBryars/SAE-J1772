@@ -106,6 +106,74 @@ function circuit(s,v,compact=false) {
   return svg(cp+pp+pe+power,304);
 }
 
+// Mating faces on the cable, seen from the front. The two Type 2 ends are mirrors.
+function connectorFace(station,type1){
+  const side=station?'EVSE':'Vehicle';
+  const title=station?'EVSE plug':'Vehicle connector';
+  const kind=type1?'Type 1 · SAE J1772':'Type 2 · IEC 62196-2';
+  const direction=station?1:-1;
+  const shell=type1?
+    '<rect class="shell" x="178" y="3" width="44" height="24" rx="6"/>'+
+    '<circle class="shell" cx="200" cy="105" r="90"/><circle class="insert" cx="200" cy="105" r="82"/>'+
+    '<path class="keyway" d="M188 17V32H212V17Z"/>':
+    '<path class="shell" d="M150 28H250A93 93 0 1 1 150 28Z"/>'+
+    '<path class="insert" d="M152 36H248A85 85 0 1 1 152 36Z"/>';
+  // Contact centre, leader elbow, and the side on which to print its label.
+  const pins=type1?[
+    ['L1',168,76,53,-1],['L2/N',232,76,53,1],
+    ['PP',150,128,139,-1],['CP',250,128,139,1],['PE',200,153,212,0]
+  ]:[
+    ['PP',200-26*direction,66,43,-direction],['CP',200+26*direction,66,43,direction],
+    ['L1',200-51*direction,111,111,-direction],['N',200+51*direction,111,111,direction],
+    ['L2',200-26*direction,156,178,-direction],['L3',200+26*direction,156,178,direction],
+    ['PE',200,111,15,0]
+  ];
+  const contacts=pins.map(([name,x,y,ty,sign])=>{
+    const key=name==='CP'?(station?'cp':'ev'):name==='PP'?(station?'socket':'pp'):null;
+    const inactive=name==='L2'||name==='L3';
+    const colour=key?channels[key][2]:name==='PE'?'#7ae4aa':'#d0d9e5';
+    const radius=key?11:type1?18:16;
+    const tx=200+sign*139, elbow=200+sign*99;
+    const path=sign?`M${x} ${y}L${elbow} ${ty}H${tx-sign*9}`:`M200 ${y}V${ty+(type1?-15:8)}`;
+    const anchor=sign<0?'end':sign>0?'start':'middle';
+    const attrs=key?`class="pinProbe" role="button" tabindex="0" data-key="${key}"
+      aria-label="${side} ${name} pin. Toggle ${channels[key][0]} on oscilloscope"`:
+      `class="${inactive?'unused':''}"`;
+    return `<g ${attrs} style="--contact:${colour}">
+      <path class="leader" d="${path}"/>
+      <circle class="collar" cx="${x}" cy="${y}" r="${radius}"/>
+      <circle class="contact" cx="${x}" cy="${y}" r="${radius-5}"/>
+      <text x="${tx}" y="${ty+5}" text-anchor="${anchor}">${name}</text>
+      ${key?`<text class="pinVolts" x="${tx}" y="${ty+22}" text-anchor="${anchor}"></text>`:''}
+    </g>`;
+  }).join('');
+  return `<figcaption>${icon(station?'station':'vehicle')}${title}<span>${kind}</span></figcaption>
+    <svg class="face" viewBox="0 0 400 222" role="group" aria-label="${title}, ${kind}, front view">${shell}${contacts}</svg>`;
+}
+
+function renderPinouts(s,v){
+  const section=$('pinouts');
+  if(section.dataset.mode!==s.mode){
+    section.dataset.mode=s.mode;
+    $('plugFace').hidden=v.fixed;
+    $('plugFace').innerHTML=v.fixed?'':connectorFace(true,false);
+    $('vehicleFace').innerHTML=connectorFace(false,v.type1);
+    $('phases').hidden=v.fixed;
+    $('returnPin').textContent=v.type1?'L2/N':'N';
+    $('returnName').textContent=v.fixed?'Line 2':'Neutral';
+    $('pinNote').textContent=v.fixed?'The EVSE end is permanently attached. The Type 1 connector uses L2 for the second line.':
+      v.type1?'In this single-phase example, Type 1 uses L2/N as neutral. Dashed circles mark unused Type 2 positions.':
+      'The two Type 2 faces mirror each other. This single-phase example uses L1 and N for power.';
+  }
+  // Scope traces come from the equipment. Its pull-ups don't bias a loose plug.
+  const mated={cp:v.cpSupply,ev:v.cpCar,socket:s.supply,pp:s.car};
+  for(const pin of section.querySelectorAll('[data-key]')){
+    const key=pin.dataset.key, trace=v.traces[key];
+    const reading=mated[key]&&trace?volts(trace[0]):'—';
+    pin.querySelector('.pinVolts').textContent=reading;
+  }
+}
+
 const table=(headers,rows)=>'<div class="scroll"><table><thead><tr>'+headers.map(t=>'<th>'+t+'</th>').join('')+
   '</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(t=>'<td>'+t+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 function timing(){
@@ -153,6 +221,8 @@ function reference(){
     '<li><a href="https://doi.org/10.4271/J1772_201710">SAE J1772 · October 2017 ↗</a> — historical AC response times and pilot states.</li><li><a href="https://doi.org/10.4271/J1772_201001">SAE J1772 · January 2010 ↗</a> — proximity and duty-cycle examples.</li>'+
     '<li><a href="https://webstore.iec.ch/en/publication/33644">IEC 61851-1 · 2017 ↗</a> — Annex A pilot signalling and Annex B proximity.</li>'+
     '<li><a href="https://webstore.iec.ch/en/publication/59922">IEC 62196-1 · 2022 ↗</a> — contact sequencing, section 6.8.</li>'+
+    '<li><a href="https://www.volex.com/media/urwnir42/volex-sae-j1772-gen-1-ac-charging-cable.pdf#page=2">Volex · Type 1 connector ↗</a> — contact positions on the cable face, page 2.</li>'+
+    '<li><a href="https://www.phoenixcontact.com/en-us/products/ac-charging-cable-ev-t2g3pc-3ac32a-10m60esbk01-1628201?type=pdf#page=6">Phoenix Contact · Type 2 cable ↗</a> — front views of the station plug and vehicle connector, pages 6 and 8.</li>'+
     '<li><a href="https://www.ti.com/lit/ug/tidufe6a/tidufe6a.pdf">Texas Instruments TIDUFE6A ↗</a> — equivalent circuits and Type 2 resistor coding, sections 2.2.1 and 2.2.3.</li></ul>';
 }
 function renderTiming(){

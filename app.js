@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id);
 const all=q=>[...document.querySelectorAll(q)];
 const icons={
+  pins:'M6 3h12a10 10 0 1 1-12 0Z M9 8h.4 M14.6 8h.4 M6.6 12.3h.4 M11.8 12.3h.4 M17 12.3h.4 M9 16.6h.4 M14.6 16.6h.4',
   station:'M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h16M11 7l-4 5h5l-3 5M16 8h2a3 3 0 0 1 3 3v5a2 2 0 0 1-4 0v-3',
   lead:'M5 8v8a4 4 0 0 0 8 0V8a3 3 0 0 1 6 0v7M2 4h6v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM4 2v2M6 2v2M16 15h6v4h-6zM18 19v3M20 19v3',
   vehicle:'M3 10l2-5h14l2 5M3 10h18l1 3v5H2v-5zM3 18v2h3v-2M18 18v2h3v-2M5 14h2M17 14h2',
@@ -76,7 +77,7 @@ labelCables();
 phone.onchange=labelCables;
 const narrow=matchMedia('(max-width: 940px)');
 function renderCircuit(s,v){
-  const focus=document.activeElement.dataset.key;
+  const focus=$('drawing').contains(document.activeElement)&&document.activeElement.dataset.key;
   const compact=narrow.matches&&!$('drawing').classList.contains('expanded');
   $('drawing').innerHTML=circuit(s,v,compact);
   if(focus)$('drawing').querySelector('[data-key="'+focus+'"]')?.focus({preventScroll:true});
@@ -86,15 +87,17 @@ function toggleProbe(key){
   else probes.add(key);
 }
 function tap(e){
-  const point=e.target.closest('.tap');
+  const point=e.target.closest('[data-key]');
   if(!point)return;
   e.preventDefault();
   if(held){held=null;probes.add(point.dataset.key)}
   else toggleProbe(point.dataset.key);
   renderScope(Pilot.signals(bench.s));
 }
-$('drawing').onclick=tap;
-$('drawing').onkeydown=e=>{if(e.key==='Enter'||e.key===' ')tap(e)};
+for(const root of [$('drawing'),$('pinouts')]){
+  root.onclick=tap;
+  root.onkeydown=e=>{if(e.key==='Enter'||e.key===' ')tap(e)};
+}
 $('diagramSize').onclick=()=>{
   const expanded=$('drawing').classList.toggle('expanded');
   $('diagramSize').setAttribute('aria-expanded',expanded);
@@ -126,6 +129,7 @@ function render(){
   $('kw').textContent=v.kw.toFixed(2);
   $('ac').textContent=v.charging?v.volts+' V × '+v.amps+' A':v.pwm?v.amps+' A available':'AC off';
   renderCircuit(s,v);
+  renderPinouts(s,v);
   btn('supply',v.fixed?'plug':s.supply?'unplug':'plug',v.fixed?'Tethered':s.supply?'Unplug EVSE':'Plug in EVSE',busy||v.fixed);
   btn('car',s.car?'unplug':'plug',s.car?'Unplug EV':'Plug in EV',busy);
   btn('charge',s.request?'stop':'bolt',s.request?'Stop charging':'Start charging',busy||!v.pwm||s.fault!=='none'||s.latch);
@@ -252,7 +256,7 @@ function renderScope(v){
     el.setAttribute('aria-pressed',probes.has(key));
     el.innerHTML=label+(probes.has(key)?'<span>'+(values?volts(values[0]):'open')+'</span>':'');
   }
-  for(const g of all('.tap'))g.setAttribute('aria-pressed',probes.has(g.dataset.key));
+  for(const g of all('[data-key]'))g.setAttribute('aria-pressed',probes.has(g.dataset.key));
   draw();
 }
 function draw(){
@@ -339,7 +343,7 @@ $('expand').onclick=()=>{
   $('expand').setAttribute('aria-label',$('expand').title);
   $('expand').innerHTML=icon(zoom?'shrink':'expand');
   document.body.style.overflow=zoom?'hidden':'';
-  for(const el of all('header,.stage,.controls,.extra'))el.inert=zoom;
+  for(const el of all('header,.stage,.controls,.pinouts,.extra'))el.inert=zoom;
 };
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&zoom)$('expand').click()});
 new ResizeObserver(draw).observe(canvas);

@@ -62,6 +62,7 @@
     <div class="insight">
       <span data-i="info"></span><span id="why"></span>
       <span class="hint" data-i="probe">Select a test point to trace it</span>
+      <a class="pinLink" href="#pinouts" data-i="pins">Pinouts</a>
       <button id="diagramSize" data-i="expand" aria-expanded="false" aria-controls="drawing">Full circuit</button>
     </div>
   </section>
@@ -106,6 +107,23 @@
       </fieldset>
     </section>
   </div>
+  <section class="card pinouts" id="pinouts" aria-labelledby="pinsHeading" tabindex="-1">
+    <figure class="station" id="plugFace"></figure>
+    <div class="pinKey">
+      <h2 id="pinsHeading" data-i="pins">Connector pinouts</h2>
+      <p>View each cable end with its latch or flat edge up. Select CP or PP to trace the corresponding signal on the scope.</p>
+      <dl>
+        <div><dt>CP</dt><dd>Control pilot</dd></div>
+        <div><dt>PP</dt><dd>Proximity pilot</dd></div>
+        <div><dt>PE</dt><dd>Protective earth</dd></div>
+        <div><dt>L1</dt><dd>Line 1</dd></div>
+        <div><dt id="returnPin">N</dt><dd id="returnName">Neutral</dd></div>
+        <div id="phases"><dt>L2, L3</dt><dd>Unused here</dd></div>
+      </dl>
+      <p id="pinNote"></p>
+    </div>
+    <figure class="vehicle" id="vehicleFace"></figure>
+  </section>
   <details class="extra" id="timing">
     <summary data-i="clock">Sequence timing &amp; event log</summary>
     <div class="detail"></div>

@@ -320,4 +320,59 @@ summary:after{content:'';width:7px;height:7px;border:solid currentColor;border-w
   .bar{gap:3px}
   .state b{font-size:12px}
 }
+.pinLink{font-size:13px;gap:5px;color:var(--text);margin-left:6px;padding-left:13px;border-left:1px solid var(--line)}
+.pinouts{scroll-margin-top:var(--space);margin-bottom:var(--space);display:grid;grid-template-columns:30% 36.6667% 1fr;align-items:stretch}
+.pinouts[data-mode=fixed]{grid-template-columns:1fr 1fr}
+.pinouts figure{margin:0;min-width:0;background:var(--tint);display:flex;flex-direction:column;justify-content:center;padding:12px 8px;gap:9px}
+.pinouts figcaption{display:flex;align-items:center;justify-content:center;gap:7px;font-size:15px;font-weight:650;color:var(--accent)}
+.pinouts figcaption span{font:13px var(--mono);padding-left:9px;margin-left:3px;border-left:1px solid var(--seam);color:var(--ink)}
+.face{width:min(100%,388px);margin:0 auto;overflow:visible}
+.face .shell{fill:#536476;stroke:#253344;stroke-width:2}
+.face .insert{fill:#1e2b3c;stroke:#95a3b4;stroke-width:1.2}
+.face .keyway{fill:#536476}
+.face .collar{fill:#0e1825;stroke:var(--contact);stroke-width:2.5}
+.face .contact{fill:var(--contact)}
+.vehicle .face .contact{fill:#101923;stroke:var(--contact);stroke-width:2.5}
+.face .unused .collar{stroke:#9daaba;stroke-dasharray:3 3;stroke-width:1.6}
+.face .unused .contact{fill:transparent;stroke:none}
+.face .leader{fill:none;stroke:color-mix(in srgb,var(--contact) 52%,#566576);stroke-width:1.8;stroke-linejoin:round}
+.face text{fill:var(--ink);font:bold 16px var(--mono)}
+.face .unused text,.face .pinVolts{fill:var(--muted)}
+.face .pinVolts{font:13px var(--mono)}
+.pinProbe{cursor:pointer;pointer-events:bounding-box}
+.pinProbe[aria-pressed=true] .collar{stroke-width:5}
+.pinProbe:hover .leader,.pinProbe:focus-visible .leader{stroke-width:3.5}
+.pinProbe:hover text,.pinProbe:focus-visible text{text-decoration:underline;text-underline-offset:3px}
+.pinKey{align-self:center;width:min(100%,510px);padding:18px clamp(16px,2vw,30px);margin:auto}
+.pinKey h2{font-size:17px}
+.pinKey p{color:var(--muted);font-size:13px;line-height:1.45;margin-top:7px}
+.pinKey dl{margin:10px 0;padding:10px 0;border-block:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:7px 10px;font-size:13px}
+.pinKey dl div{display:flex;align-items:baseline;gap:8px}
+.pinKey dt{font:700 13px var(--mono);min-width:30px}
+.pinKey dd{margin:0}
+@media(max-width:1120px){
+  .pinLink{margin-left:auto}
+  .pinouts figcaption{font-size:14px;gap:4px}
+  .pinouts figcaption span{font-size:12px;padding-left:6px}
+  .pinKey dl,.pinKey dt{font-size:12px}
+}
+@media(max-width:940px){
+  .pinouts{grid-template-columns:1fr 1fr}
+  .pinKey{grid-column:1/-1;grid-row:1;width:100%}
+  .pinKey dl{grid-template-columns:repeat(3,1fr)}
+  .pinouts[data-mode=fixed] .pinKey{grid-column:auto}
+  .pinouts[data-mode=fixed] dl{grid-template-columns:1fr 1fr}
+  #diagramSize{margin-left:0}
+  .pinLink{border:0;padding:0}
+}
+@media(max-width:660px){
+  .pinouts,.pinouts[data-mode=fixed]{grid-template-columns:1fr}
+  .pinKey dl{grid-template-columns:1fr 1fr}
+  .pinouts figure{padding:12px}
+  .pinouts figcaption span{font-size:13px}
+  .insight{flex-wrap:wrap}
+  #why{flex:1 1 calc(100% - 32px)}
+  .pinLink,#diagramSize{font-size:12px;min-height:28px}
+  .pinLink{margin-left:22px;margin-right:auto}
+}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

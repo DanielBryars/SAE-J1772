@@ -8,8 +8,9 @@ An interactive AC charging demonstration built with HTML, CSS, JavaScript, SVG a
 2. Choose **Reset** for a manual session. Plug the car in first. Its proximity input changes even while the station still sees +12 V on its pilot.
 3. Plug in the station and start charging. Compare a 32 A supply with a 13 A cable. Press the latch and watch the car stop drawing current.
 4. Follow the signal paths across the blue EVSE, amber cable and green vehicle. Select a coloured test point to toggle its channel on the oscilloscope. Move the time cursor, change the timebase or freeze a capture. On narrow screens, use **Full circuit** to inspect individual components.
-5. Expand **Sequence timing & event log** to zoom into the stop sequence or select a timestamp from the event log. Resume the scope with its play button.
-6. Explore ventilation, a shorted pilot, an unavailable station and a bypassed diode. Clear the condition and explicitly request power again.
+5. Choose **Pinouts** to see the mating face of each cable end. Select CP or PP to toggle the corresponding scope trace. The Type 2 station plug and vehicle connector have mirrored layouts. Dashed positions are unused in the single-phase model.
+6. Expand **Sequence timing & event log** to zoom into the stop sequence or select a timestamp from the event log. Resume the scope with its play button.
+7. Explore ventilation, a shorted pilot, an unavailable station and a bypassed diode. Clear the condition and explicitly request power again.
 
 ## Connection choices
 
@@ -29,7 +30,7 @@ The repository root is the static site. Publish the root of the main branch with
 
 - model.js contains the electrical calculations, event queue and example sequence.
 - app.js manages the simulator, scope and controls.
-- details.js draws the combined circuit and timing chart and provides reference notes.
+- details.js draws the combined circuit, connector faces and timing chart and provides reference notes.
 - style.css and logo.svg contain the styling and logo.
 
 Use Node.js 20 or later to run the model tests.
