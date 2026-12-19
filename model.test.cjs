@@ -31,7 +31,8 @@ test('either end can connect first and PP readers are independent',()=>{
     b.connect(first==='car'?'supply':'car');
     b.advance(299);assert.equal(signals(b.s).pwm,false);
     b.advance(1);assert.equal(signals(b.s).pwm,true);
-    b.start();b.advance(300);assert.equal(b.s.request,true);
+    assert.equal(b.s.supplyLocked,true);
+    b.start();assert.equal(b.s.request,true);
     b.advance(449);assert.equal(signals(b.s).kw,0);
     b.advance(1);near(signals(b.s).kw,7.36);
   }
@@ -121,12 +122,33 @@ test('changing the fault resets the request and opens the contactor',()=>{
   }
 });
 
-test('Type 2 pins engage before S2 and prevent removal until after K1 opens',()=>{
+test('the station starts locking on CP detection in either plug order, independently of S2',()=>{
+  for(const mode of ['type2','mixed'])for(const first of ['car','supply'])for(const staged of [true,false]){
+    const b=new Bench();b.reset(mode);
+    b.connect(first,staged);b.advance(500);
+    assert.equal(signals(b.s).supplyLock,'Unlocked');
+    b.connect(first==='car'?'supply':'car',staged);
+    if(staged){
+      assert.equal(signals(b.s).supplyLock,'Unlocked');
+      b.advance(150);
+    }
+    assert.equal(signals(b.s).code,'B');
+    assert.equal(signals(b.s).supplyLock,'Locking');
+    assert.equal(signals(b.s).carLock,type1(mode)?'Latched':'Unlocked');
+    b.advance(250);assert.equal(b.s.supplyLocked,true);
+    b.stop('supply');b.advance(500);
+    assert.ok(b.s.supply && !b.s.request && !b.s.contactor && !b.s.carLocked);
+    b.stop('car',false,staged);b.advance(500);
+    assert.ok(!b.s.supplyLocked && b.s.supply && !b.s.car);
+  }
+});
+
+test('Type 2 inlet locks before S2, releases after K1, then CP opening releases the station',()=>{
   const b=new Bench();b.changeMode('type2');
   const locks=()=>[signals(b.s).supplyLock,signals(b.s).carLock];
-  assert.deepEqual(locks(),['Unlocked','Unlocked']);
+  assert.deepEqual(locks(),['Locked','Unlocked']);
   b.start();b.advance(249);
-  assert.deepEqual(locks(),['Locking','Locking']);
+  assert.deepEqual(locks(),['Locked','Locking']);
   assert.equal(b.s.request,false);
   b.advance(1);assert.deepEqual(locks(),['Locked','Locked']);
   b.advance(49);assert.equal(b.s.request,false);
@@ -137,8 +159,34 @@ test('Type 2 pins engage before S2 and prevent removal until after K1 opens',()=
   b.stop();assert.equal(b.s.request,false);assert.equal(b.s.contactor,true);
   b.advance(60);assert.equal(b.s.contactor,false);
   b.advance(139);assert.deepEqual(locks(),['Locked','Locked']);
-  b.advance(1);assert.deepEqual(locks(),['Unlocked','Unlocked']);
-  b.stop('car');b.advance(100);assert.equal(b.s.car,false);
+  b.advance(1);assert.deepEqual(locks(),['Locked','Unlocked']);
+  b.stop('car',false,true);b.advance(99);
+  assert.deepEqual(locks(),['Locked','Unlocked']);
+  b.advance(1);assert.equal(b.s.partial,'car');
+  assert.deepEqual(locks(),['Unlocked','Unlocked']);
+  b.advance(150);assert.equal(b.s.car,false);
+});
+
+test('pausing or disabling retention while connected keeps the EVSE locked across a restart',()=>{
+  const b=new Bench();b.reset('type2',true);
+  b.stop();b.advance(200);
+  b.setKeepLocked(true);b.setKeepLocked(false);
+  b.stop('supply');b.advance(500);
+  assert.ok(b.s.supply && b.s.supplyLocked && !b.s.carLocked);
+  b.start();b.advance(750);
+  assert.ok(signals(b.s).charging);
+  assert.ok(b.log.every(e=>e.s.supplyLocked));
+});
+
+test('a failed station pin interrupts travel and recovery leaves the car idle',()=>{
+  const b=new Bench();b.reset('type2');
+  b.connect('supply');b.connect('car');b.advance(100);
+  b.fault('supplyLock');b.advance(500);b.start();b.advance(1000);
+  assert.equal(signals(b.s).supplyLock,'Failed');
+  assert.ok(!b.s.request && !b.s.contactor && !b.s.carLocked);
+  assert.ok(!b.log.some(e=>e.event==='EVSE lock confirmed'));
+  b.fault('none');
+  assert.ok(b.s.supplyLocked && !b.s.request && !b.s.carLocked);
 });
 
 test('missing lock feedback blocks AC and cannot be bypassed by a pending start',()=>{
@@ -184,11 +232,11 @@ test('switching off security while charging leaves the safety interlock engaged'
 });
 
 test('cancelling playback releases the vehicle and respects station retention',()=>{
-  for(const keep of [false,true])for(const t of [350,1100,2100,2280,2700,4000,5300,5610]){
+  for(const keep of [false,true])for(const t of [350,1100,1300,2100,2280,2700,4000,5300,5610]){
     const b=new Bench();b.reset('type2');b.setKeepLocked(keep);
     b.sequence();b.advance(t);b.cancelPlayback();b.advance(7000);
     assert.ok(!b.demo && !b.s.locking && !b.s.request && !b.s.contactor && !b.s.carLocked);
-    assert.equal(b.s.supplyLocked,b.s.supply&&keep);
+    assert.equal(b.s.supplyLocked,b.s.supply&&(keep||b.s.car));
     assert.ok(!b.s.partial && !b.queue.length);
   }
 });

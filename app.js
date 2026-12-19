@@ -51,19 +51,23 @@ function btn(id,i,msg,locked=false){
 }
 function explain(s,v,event){
   if(v.lockFault)return 'The '+(s.fault==='supplyLock'?'EVSE':'vehicle')+' cannot confirm that its pin has engaged. K1 stays open. Select <b>Normal operation</b> to try again.';
-  if(s.locking)return 'Each Type 2 connection checks its own locking pin. The vehicle waits to close S2 and the station keeps K1 open.';
-  if(event==='Lock confirmed')return 'The cable is secure. The car can now close <b>S2</b> to request power. The station still has <b>K1</b> open.';
+  if(s.locking==='supply')return 'The EVSE detects the car at <b>+9 V</b> and starts locking its socket. S2 and K1 are still open.';
+  if(event==='EVSE lock confirmed')return 'The EVSE has secured its plug. It will hold the cable until the car disconnects, even if charging pauses.';
+  if(s.locking==='car')return 'The vehicle is locking its inlet before closing <b>S2</b>. The station keeps K1 open.';
+  if(event==='Inlet lock confirmed')return 'The vehicle has confirmed its pin is seated. It can now close <b>S2</b> to request power. K1 is still open.';
   if(event==='Contactor opened' && (s.carLocked || s.supplyLocked)){
-    if(s.keepLocked)return 'K1 has isolated the AC supply. The EVSE keeps its plug locked for security.'+(s.carLocked?' The vehicle pin releases next.':'');
-    return 'K1 has isolated the AC supply. The interlock can now release the plug'+(s.carLocked && s.supplyLocked?'s':'')+'.';
+    return 'K1 has isolated the AC supply.'+(s.carLocked?' The vehicle pin releases next.':'')+
+      (s.supplyLocked?' The EVSE still holds its plug.':'');
   }
-  if(event==='Both plugs unlocked'||event==='Inlet unlocked'||event==='EVSE unlocked')
-    return s.keepLocked?'The vehicle plug is free. The EVSE keeps its plug locked for security.':'The interlock has released. The cable can be removed with K1 open and the AC supply isolated.';
+  if(event==='Inlet unlocked')return 'The vehicle plug is free.'+(v.fixed?' The other end is tethered.':
+    s.keepLocked?' The EVSE will keep its plug locked even after the car leaves.':' Unplug the car to release the EVSE end.');
   if(v.code==='E')return 'A CP to PE short holds the pilot at <b>0 V</b>. The station blocks AC.';
   if(v.code==='F')return 'The station drives a steady <b>-12 V</b> to signal that AC is unavailable.';
   if(v.diode)return 'The diode is bypassed. The negative half falls short of -12 V, so the station blocks AC.';
   if(v.code==='D')return 'At <b>+3 V</b>, the EV requests ventilation to disperse battery gases in the charging area. This station can’t provide it, so K1 stays open.';
   if(s.partial){
+    if(event==='Vehicle CP disconnected' && !v.fixed && !s.keepLocked)
+      return 'CP has opened. The EVSE sees <b>+12 V</b> and releases its plug. Vehicle PP is still connected.';
     const car=s.partial==='car', pp=car?v.pp:v.socket;
     return (car?'Vehicle':'EVSE')+' PP reads <b>'+volts(pp)+'</b> through the local plug. CP is open at this end, so the station sees <b>+12 V</b>.';
   }
@@ -229,8 +233,8 @@ function render(){
     btn(end,locked?'lock':fixed||!s[end]?'plug':'unplug',
       fixed?'Tethered':locked?(retained?'Retained':'Locked'):(s[end]?'Unplug ':'Plug in ')+name,
       busy||fixed||locked);
-    $(end).title=locked?(retained?'Switch off Keep EVSE cable locked to release the plug when idle.':
-      v.code==='D'?'Clear the ventilation request to release.':'Stop charging to release the '+name+' plug.'):'';
+    $(end).title=!locked?'':station?(retained?'Disconnect the car and switch off Keep EVSE cable locked to release.':
+      'Unplug the car to release the EVSE plug.'):v.code==='D'?'Clear the ventilation request to release.':'Stop charging to release the vehicle plug.';
     $(end).classList.toggle('secured',locked);
   }
   btn('charge',s.request?'stop':'bolt',s.request?'Stop charging':'Start charging',busy||!v.pwm||s.fault!=='none'||s.latch);

@@ -10,13 +10,13 @@ function componentNotes(s,v){
   }
   return {
     supplyPin:['EVSE socket · '+v.supplyLock,
-      'The station drives a pin into the plug and checks its position before closing K1. '+
-      (s.keepLocked?'Cable retention keeps this pin engaged after the car leaves. Switch it off when idle to remove the lead.':
-        'Here the pin releases after K1 opens. Enable Keep EVSE cable locked to retain the lead between sessions.')],
+      (s.keepLocked?'Like Easee’s Always locked setting, this holds the plug even without a car. Disconnect the car and switch off Keep EVSE cable locked to release it.':
+        'Like Easee, this EVSE locks when it detects the car on CP, before S2 closes. It stays locked through pauses until the car is unplugged. Keep EVSE cable locked extends that hold between sessions.')+
+      ' Other chargers can release when charging stops.'],
     carPin:v.type1?['Type 1 hook · '+v.carLock,
       'A spring-loaded hook on the handle catches the vehicle inlet. '+latch]:
       ['Vehicle inlet · '+v.carLock,
-      'The vehicle drives its own pin into the connector. Here the car checks the pin before requesting power with S2. Stop charging to release it. PP still reports the cable rating.'],
+      'This car locks just before it closes S2 to request power. It releases after K1 opens, even if the EVSE still holds its end. Some cars can be set to lock as soon as you plug in.'],
     supplyContacts:['Station plug contacts',contacts('supply')],
     carContacts:['Vehicle connector contacts',contacts('car')],
     generator:['Pilot generator','The EVSE starts at +12 V. Once it detects a vehicle, it normally sends a 1 kHz pulse train. The pulse width tells the car how much current it may draw.'],
@@ -334,7 +334,8 @@ function reference(){
     '<h3>What holds the plug in?</h3>'+
     '<p>Each detachable Type 2 connection needs a latch, an interlock to prevent separation under load and feedback that the latch has engaged. The mechanism can be mechanical or electromechanical. Here the station socket and vehicle inlet each move a pin into a recess in the plug. A tethered station has no removable plug at that end.</p>'+
     '<p>Each end checks its own pin. The car checks before closing S2 and the station checks before closing K1. There is no lock signal through the cable on PP. Try a failed lock under <b>Test condition</b> to see what happens when confirmation is missing. Type 1 uses a hook on the handle. Pressing it changes PP through S3 so the vehicle can stop drawing current before withdrawal.</p>'+
-    '<p>In this example, stopping opens K1 before the pins retract. Turn on <b>Keep EVSE cable locked</b> to leave the station plug secured even after the car drives away. This anti-theft setting varies by charger. For example, Easee normally holds the plug until the car disconnects and offers an Always locked setting to keep it there between sessions.</p>'+
+    '<p>Here the station follows Easee’s default behaviour. It locks when CP detects a car in state B, holds through charging pauses and releases when the car disconnects. <b>Keep EVSE cable locked</b> holds the station plug even without a car. Other chargers can release at the end of a session.</p>'+
+    '<p>The simulated Type 2 vehicle waits until it is ready to charge before locking its inlet. It releases after K1 opens. On some vehicles the driver can choose whether to lock on insertion or only during charging.</p>'+
     '<h3>Which signal changes first?</h3>'+
     '<p>With a detachable cable you can connect either end first. CP only reaches the vehicle once both ends are in place. A tethered lead already has a permanent station connection.</p>'+
     '<p>Within one connector, protective earth makes first. PP can make before CP or together with it. The contacts separate in reverse order. Use the arrow beside Play sequence to compare both cases. The example groups the power and earth contacts with PP and uses an illustrative 150 ms gap when PP leads. Pressing the Type 1 latch changes PP while the plug is still seated.</p>'+
@@ -347,6 +348,7 @@ function reference(){
     '<li><a href="https://webstore.iec.ch/en/publication/59922">IEC 62196-1 · 2022 ↗</a> — contact sequencing, section 6.8.</li>'+
     '<li><a href="https://webstore.iec.ch/en/publication/64364">IEC 62196-2 · 2022 ↗</a> — Type 2 interlocking and feedback, Standard Sheets 2-II, p. 27. See also the <a href="https://webstore.iec.ch/en/publication/86317">2025 edition ↗</a>.</li>'+
     '<li><a href="https://support.easee.com/hc/en-gb/articles/4413170543633-How-do-I-use-the-cable-lock">Easee ↗</a> and <a href="https://go-e.com/en/magazine/go-e-charger-app-features-settings">go-e ↗</a> — cable retention between charging sessions.</li>'+
+    '<li><a href="https://ownersmanual.hyundai.com/ivi/STD_GEN5W/AVNT/EU/English/vehicle.html">Hyundai ↗</a> — charging connector locking modes on equipped vehicles.</li>'+
     '<li><a href="https://unece.org/fileadmin/DAM/trans/main/wp29/wp29wgs/wp29gen/wp29registry/ECE-TRANS-180a20e.pdf#page=19">UN Global Technical Regulation No. 20 ↗</a> — chassis earthing during conductive charging, rationale paragraph 54.</li>'+
     '<li><a href="https://www.volex.com/media/urwnir42/volex-sae-j1772-gen-1-ac-charging-cable.pdf#page=2">Volex · Type 1 connector ↗</a> — contact positions on the cable face, page 2.</li>'+
     '<li><a href="https://www.phoenixcontact.com/en-us/products/ac-charging-cable-ev-t2g3pc-3ac32a-10m60esbk01-1628201?type=pdf#page=6">Phoenix Contact · Type 2 cable ↗</a> — front views of the station plug and vehicle connector, pages 6 and 8.</li>'+

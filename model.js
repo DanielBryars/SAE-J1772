@@ -15,9 +15,14 @@
   const initial = (mode='mixed', live=true) => ({
     mode, supply:connections[mode].fixed||live, car:live, request:live, contactor:live,
     supplyLocked:live&&!connections[mode].fixed, carLocked:live&&!connections[mode].type1,
-    keepLocked:false, locking:false,
+    keepLocked:false, locking:null,
     pwm:live, partial:null, latch:false, fault:'none', limit:32, cable:32
   });
+  // The station sees the vehicle via CP. Its own PP can see only the local plug.
+  function stationShouldLock(s) {
+    if(connections[s.mode].fixed || !s.supply || s.partial==='supply' || s.fault==='supplyLock')return false;
+    return s.keepLocked || (s.car && !s.partial && !['off','short'].includes(s.fault));
+  }
   function signals(s) {
     const connection=connections[s.mode];
     const {fixed,type1,volts,maxCable}=connection;
@@ -29,9 +34,9 @@
     const pwm=joined && s.pwm && !off && !short;
     const lockFault=(fault==='supplyLock' && cpSupply && !fixed) || (fault==='carLock' && cpCar && !type1);
     const supplyLock=fixed?null:lockFault && fault==='supplyLock'?'Failed':
-      s.supplyLocked?'Locked':s.locking?'Locking':'Unlocked';
+      s.supplyLocked?'Locked':s.locking==='supply'?'Locking':'Unlocked';
     const carLock=type1?(cpCar && !s.latch?'Latched':'Released'):
-      lockFault && fault==='carLock'?'Failed':s.carLocked?'Locked':s.locking?'Locking':'Unlocked';
+      lockFault && fault==='carLock'?'Failed':s.carLocked?'Locked':s.locking==='car'?'Locking':'Unlocked';
     const secure=joined && (fixed || s.supplyLocked) && (type1?!s.latch:s.carLocked) && !lockFault;
     const ready=pwm && (s.request || vent) && !diode;
     const code=short?'E':off?'F':!joined?'A':diode?'!':vent?'D':ready?'C':'B';
@@ -49,7 +54,7 @@
     const duty=pwm?dutyFor(amps):null;
     const charging=code==='C' && s.contactor && secure;
     const title=lockFault?(fault==='supplyLock'?'EVSE lock fault':'Inlet lock fault'):
-      s.locking?'Locking plugs':({A:'Disconnected',B:s.latch?'Latch pressed':pwm?'Connected':'Vehicle detected',
+      s.locking==='supply'?'Locking EVSE':s.locking==='car'?'Locking inlet':({A:'Disconnected',B:s.latch?'Latch pressed':pwm?'Connected':'Vehicle detected',
       C:s.latch?'Latch pressed':charging?'Charging':'Ready to charge',D:'Ventilation required',E:'Pilot short',F:'EVSE unavailable','!':'Diode fault'})[code];
     const drive=off?-12:12;
     const traces={
@@ -66,6 +71,7 @@
       this.begin(initial(mode,live),live?'Charging example':'Initial state');
     }
     begin(state,event) {
+      state.supplyLocked=stationShouldLock(state);
       this.s=state;this.time=0;this.queue=[];this.log=[];this.demo=false;
       this.record(event);
     }
@@ -73,7 +79,7 @@
       const {supply,car,cable,limit,keepLocked}=this.s;
       const {fixed,maxCable,maxLimit}=connections[mode];
       this.begin({...initial(mode,false),supply:fixed||supply,car,pwm:(fixed||supply)&&car,
-        keepLocked:keepLocked&&!fixed,supplyLocked:keepLocked&&!fixed&&supply,
+        keepLocked:keepLocked&&!fixed,
         cable:maxCable===null?cable:Math.min(cable,maxCable),limit:Math.min(limit,maxLimit)},'Connection changed');
     }
     record(event) {
@@ -92,30 +98,28 @@
       }
       this.time=end;
     }
-    // Security can retain the station plug after an ordinary charging stop.
+    // Security extends the normal station hold beyond vehicle disconnection.
     setKeepLocked(on) {
       const s=this.s;
       if(connections[s.mode].fixed)return;
       s.keepLocked=on;
-      if(on && signals(s).cpSupply && s.fault!=='supplyLock')s.supplyLocked=true;
-      if(!on && !s.contactor && !s.request)s.supplyLocked=false;
+      s.supplyLocked=stationShouldLock(s);
       this.record(on?'Cable retention enabled':'Cable retention disabled');
     }
-    releaseLocks() {
+    releaseInlet() {
       const s=this.s;
-      if(s.contactor || s.request)return;
-      const station=s.supplyLocked && !s.keepLocked,car=s.carLocked;
-      if(station)s.supplyLocked=false;
+      if(s.contactor || s.request || !s.carLocked)return;
       s.carLocked=false;
-      if(station || car)this.record(station && car?'Both plugs unlocked':station?'EVSE unlocked':'Inlet unlocked');
+      this.record('Inlet unlocked');
     }
     cancelPlayback() {
       const s=this.s;
       this.demo=false;this.queue=[];
-      s.request=s.contactor=s.locking=s.latch=false;
+      s.request=s.contactor=s.latch=false;s.locking=null;
       if(s.partial){s[s.partial]=false;s.partial=null}
       s.pwm=s.car&&s.supply;
-      this.releaseLocks();
+      s.supplyLocked=stationShouldLock(s);
+      this.releaseInlet();
       this.record('Playback stopped');
     }
     connect(end,ppFirst=false) {
@@ -130,7 +134,18 @@
       }
       const staged=s.partial===end;
       s.partial=null;
-      if(end==='supply' && s.keepLocked && s.fault!=='supplyLock')s.supplyLocked=true;
+      if(stationShouldLock(s) && !s.supplyLocked){
+        if(s.keepLocked)s.supplyLocked=true;
+        else{
+          s.locking='supply';
+          this.after(250,()=>{
+            if(s.locking!=='supply')return;
+            s.locking=null;
+            s.supplyLocked=stationShouldLock(s);
+            this.record('EVSE lock confirmed');
+          });
+        }
+      }
       this.record(name+(staged?' CP connected':' plugged in'));
       if(s.supply && s.car && !['off','short'].includes(s.fault)){
         this.after(300,()=>{
@@ -144,6 +159,7 @@
     start() {
       const s=this.s,v=signals(s);
       if(!v.pwm || s.fault!=='none' || s.latch || s.request || s.locking || s.contactor)return;
+      if(!v.fixed && !s.supplyLocked)return;
       // Feedback is local to each end. These motion and settling times are illustrative.
       const request=()=>{
         if(!signals(s).secure || s.fault!=='none')return;
@@ -154,14 +170,13 @@
         });
       };
       if(v.secure){request();return}
-      s.locking=true;this.record('Locking started');
+      s.locking='car';this.record('Inlet locking');
       this.after(250,()=>{
-        if(!s.locking)return;
-        s.locking=false;
+        if(s.locking!=='car')return;
+        s.locking=null;
         if(!signals(s).joined || s.fault!=='none' || s.latch)return;
-        s.supplyLocked=!v.fixed;
-        s.carLocked=!v.type1;
-        this.record('Lock confirmed');
+        s.carLocked=true;
+        this.record('Inlet lock confirmed');
         this.after(50,request);
       });
     }
@@ -176,31 +191,31 @@
         delay+=60;
         this.after(delay,()=>{s.contactor=false;this.record('Contactor opened')});
       }
-      if((s.supplyLocked && !s.keepLocked) || (s.carLocked && v.code!=='D')){
+      if(s.carLocked && v.code!=='D'){
         delay+=140;
-        this.after(delay,()=>this.releaseLocks());
+        this.after(delay,()=>this.releaseInlet());
       }
       if(end){
         const name=end==='car'?'Vehicle':'EVSE';
         if(ppFirst)this.after(delay+100,()=>{
           s.partial=end;s.pwm=false;
+          s.supplyLocked=stationShouldLock(s);
           this.record(name+' CP disconnected');
-          if(v.code==='D')this.releaseLocks();
         });
         this.after(delay+(ppFirst?250:100),()=>{
           s[end]=false;s.pwm=false;s.partial=null;
+          s.supplyLocked=stationShouldLock(s);
           if(end==='car')s.latch=false;
           this.record(name+(ppFirst?' PP disconnected':' unplugged'));
-          if(!ppFirst && v.code==='D')this.releaseLocks();
         });
       }
       this.advance(0);
     }
     fault(name) {
       const s=this.s;
-      s.fault=name;s.request=false;s.contactor=false;s.latch=false;s.locking=false;
-      const {fixed,type1}=connections[s.mode];
-      s.supplyLocked=!fixed && s.keepLocked && signals(s).cpSupply && name!=='supplyLock';
+      s.fault=name;s.request=false;s.contactor=false;s.latch=false;s.locking=null;
+      const {type1}=connections[s.mode];
+      s.supplyLocked=stationShouldLock(s);
       s.carLocked=!type1 && name==='vent' && signals(s).joined;
       s.pwm=s.car&&s.supply&&!['short','off'].includes(name);
       this.record(({supplyLock:'EVSE lock failed',carLock:'Inlet lock failed',none:'Normal operation restored',diode:'Diode bypassed',vent:'Ventilation requested',off:'Generator at -12 V',short:'CP shorted to PE'})[name]);
@@ -215,8 +230,8 @@
       if(!fixed)this.after(450-lead,()=>this.connect(first,ppFirst));
       const last=fixed||first==='supply'?'car':'supply';
       this.after(1150-lead,()=>this.connect(last,ppFirst));
-      // Start the actuators early enough to keep S2 at 2300 ms across examples.
-      this.after(type1 && (fixed || keepLocked)?2300:2000,()=>this.start());
+      // Allow time for the Type 2 inlet pin before S2 closes at 2300 ms.
+      this.after(type1?2300:2000,()=>this.start());
       if(type1)this.after(5200,()=>this.stop('car',false,ppFirst));
       else{
         this.after(5200,()=>this.stop());
