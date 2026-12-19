@@ -53,6 +53,7 @@
             <option value="mixed">Type 2 → Type 1 (J1772)</option>
             <option value="fixed">Tethered → Type 1 (J1772)</option>
             <option value="type2">Type 2 → Type 2 (IEC)</option>
+            <option value="fixed2">Tethered → Type 2 (IEC)</option>
           </select>
         </div>
         <div class="vehicle"><h2 data-i="vehicle">Vehicle</h2><button class="btn" id="car"></button></div>
@@ -61,7 +62,7 @@
     </div>
     <div class="insight">
       <span data-i="info"></span><span id="why"></span>
-      <span class="hint" data-i="probe">Select a test point to trace it</span>
+      <span class="hint" data-i="probe">Hover for details · Select a point to trace</span>
       <a class="pinLink" href="#pinouts" data-i="pins">Pinouts</a>
       <button id="diagramSize" data-i="expand" aria-expanded="false" aria-controls="drawing">Full circuit</button>
     </div>
@@ -96,13 +97,13 @@
           <input id="limit" type="range" min="6" max="80" value="32" step="1">
           <div class="limits"><span>6 A</span><span id="max">80 A</span></div>
         </div>
-        <div id="rating"><span class="line">Cable rating <output id="ohms"></output></span>
+        <div id="rating"><span class="line"><span id="ratingLabel">Cable rating</span> <output id="ohms"></output></span>
           <div class="segment" role="group" aria-label="Cable rating"></div>
         </div>
         <label id="latchRow" class="line" for="latch">Press release latch <input type="checkbox" role="switch" id="latch"></label>
         <div class="faults">
-          <label class="line" for="fault">Fault simulation</label>
-          <select id="fault"><option value="none">No fault</option><option value="vent">D · Ventilation required</option><option value="short">E · CP short to PE</option><option value="off">F · EVSE unavailable</option><option value="diode">Vehicle diode shorted</option></select>
+          <label class="line" for="fault">Test condition</label>
+          <select id="fault"><option value="none">Normal operation</option><option value="vent">D · Ventilation required</option><option value="short">E · CP short to PE</option><option value="off">F · EVSE unavailable</option><option value="diode">Vehicle diode shorted</option></select>
         </div>
       </fieldset>
     </section>
@@ -133,4 +134,24 @@
     <div class="detail"></div>
   </details>
 </main>
+<aside id="circuitTip" role="tooltip" hidden>
+  <strong id="tipName"></strong>
+  <p id="tipText"></p>
+  <div id="diodeExample" hidden>
+    <div>Charge request
+      <svg viewBox="0 0 130 56" role="img" aria-label="Positive 6 V, negative 12 V">
+        <path class="zero" d="M2 21H76"/>
+        <path class="pulse" d="M2 7H23V49H44V7H65V49H76"/>
+        <text x="84" y="11">+6 V</text><text x="84" y="53">−12 V</text>
+      </svg>
+    </div>
+    <div>Resistance alone
+      <svg viewBox="0 0 130 56" role="img" aria-label="Positive 6 V, negative 6 V">
+        <path class="zero" d="M2 21H76"/>
+        <path class="pulse" d="M2 7H23V35H44V7H65V35H76"/>
+        <text x="84" y="11">+6 V</text><text x="84" y="39">−6 V</text>
+      </svg>
+    </div>
+  </div>
+</aside>
 </body></html>

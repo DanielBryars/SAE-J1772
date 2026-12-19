@@ -52,7 +52,7 @@ function explain(s,v){
   if(v.code==='E')return 'A CP to PE short holds the pilot at <b>0 V</b>. The station blocks AC.';
   if(v.code==='F')return 'The station drives a steady <b>-12 V</b> to signal that AC is unavailable.';
   if(v.diode)return 'The diode is bypassed. The negative half falls short of -12 V, so the station blocks AC.';
-  if(v.code==='D')return 'The EV selects 270 Ω in parallel with 2.74 kΩ. This station has no ventilation provision, so AC stays off.';
+  if(v.code==='D')return 'At <b>+3 V</b>, the EV requests ventilation to disperse battery gases in the charging area. This station can’t provide it, so K1 stays open.';
   if(s.partial){
     const car=s.partial==='car', pp=car?v.pp:v.socket;
     return (car?'Vehicle':'EVSE')+' PP reads <b>'+volts(pp)+'</b> through the local plug. CP is open at this end, so the station sees <b>+12 V</b>.';
@@ -62,7 +62,8 @@ function explain(s,v){
   if(!s.car)return v.fixed?'The tethered lead carries <b>+12 V</b>. Plug it into the car to load the pilot.':'The station reads <b>'+v.rc+' Ω</b> on PP and recognises a '+s.cable+' A cable. CP stays at +12 V until the car connects.';
   if(s.latch)return 'S3 opens and adds 330 Ω. PP rises to <b>'+volts(v.pp)+'</b>, telling the car to stop before unplugging.';
   if(!v.pwm)return 'The vehicle’s 2.74 kΩ resistor pulls CP down to <b>'+volts(v.hi)+'</b>. The station has detected the car.';
-  if(!v.fixed && s.limit>s.cable)return 'The <b>'+s.cable+' A cable</b> limits the '+s.limit+' A station. The pilot advertises '+v.amps+' A at '+v.duty.toFixed(1)+'% duty.';
+  if(v.amps<s.limit)return 'The <b>'+s.cable+' A cable</b> limits the '+s.limit+' A station. The pilot advertises '+v.amps+' A at '+v.duty.toFixed(1)+'% duty.';
+  if(v.fixed && !v.type1 && !s.request && !s.contactor)return 'The EV reads <b>'+v.rc+' Ω</b> on PP for a <b>'+s.cable+' A lead</b>. The EVSE knows the rating and offers <b>'+v.amps+' A</b> over CP.';
   if(!s.request)return s.contactor?'The EV has opened S2. The station is opening its contactor.':'CP peaks at <b>'+volts(v.hi)+'</b>. The car sees a '+v.amps+' A offer and can close S2 to request power.';
   if(!s.contactor)return 'S2 is closed. The station sees state C and checks the pilot before closing its contactor.';
   return 'The EV pulls CP to <b>'+volts(v.hi)+'</b> to request power. The EVSE advertises <b>'+v.amps+' A</b> through a <b>'+v.duty.toFixed(1)+'%</b> duty cycle.';
@@ -70,26 +71,104 @@ function explain(s,v){
 const phone=matchMedia('(max-width: 600px)');
 const modes=Array.from($('mode').options,option=>option.text);
 function labelCables(){
-  const names=phone.matches?['Type 2 → 1','Fixed → 1','Type 2 → 2']:modes;
+  const names=phone.matches?['Type 2 → 1','Fixed → 1','Type 2 → 2','Fixed → 2']:modes;
   names.forEach((name,i)=>$('mode').options[i].text=name);
 }
 labelCables();
 phone.onchange=labelCables;
 const narrow=matchMedia('(max-width: 940px)');
+const drawing=$('drawing'),tip=$('circuitTip');
+const probeNotes={
+  vg:'The EVSE generates the pilot here, before the 1 kΩ resistor.',
+  cp:'The station reads the high level for vehicle state and the low level for the diode check.',
+  ev:'The pilot reaches this point when the CP path is complete. An open connector isolates it from the station.',
+  vd:'Compare Vd with CP at the vehicle inlet. A working D1 blocks the negative pulse and drops about 0.7 V on the positive pulse.',
+  socket:'The station measures the plug resistor here to identify the cable rating.',
+  pp:'The vehicle measures the local plug here to detect insertion and read the latch or cable rating.'
+};
+let explained=null,tipTimer;
+function hideTip(){
+  clearTimeout(tipTimer);
+  explained?.classList.remove('showing');
+  explained?.removeAttribute('aria-describedby');
+  explained=null;
+  tip.hidden=true;
+}
+function showTip(part){
+  hideTip();
+  if(!part?.isConnected)return;
+  const {key}=part.dataset;
+  $('tipName').textContent=key?channels[key][1]:part.getAttribute('aria-label');
+  $('tipText').textContent=key?
+    probeNotes[key]+' Select to toggle the scope trace.':
+    part.getAttribute('aria-description');
+  $('diodeExample').hidden=part.dataset.part!=='diode'||!!part.querySelector('.fault');
+  tip.hidden=false;
+  explained=part;
+  part.classList.add('showing');
+  part.setAttribute('aria-describedby','circuitTip');
+
+  // Use viewport coordinates so the board's scroll area never clips a note.
+  const box=part.getBoundingClientRect(),gap=12;
+  const {clientWidth,clientHeight}=document.documentElement;
+  const centre=box.left+box.width/2;
+  const left=Math.max(gap,Math.min(centre-tip.offsetWidth/2,clientWidth-tip.offsetWidth-gap));
+  const below=box.top<tip.offsetHeight+2*gap && clientHeight-box.bottom>box.top;
+  const top=below?box.bottom+gap:box.top-tip.offsetHeight-gap;
+  tip.classList.toggle('below',below);
+  tip.style.left=left+'px';
+  tip.style.top=Math.max(gap,Math.min(top,clientHeight-tip.offsetHeight-gap))+'px';
+  tip.style.setProperty('--arrow',Math.max(16,Math.min(centre-left,tip.offsetWidth-16))+'px');
+}
+function leaveTip(){
+  clearTimeout(tipTimer);
+  tipTimer=setTimeout(hideTip,150);
+}
+drawing.addEventListener('pointerover',e=>{
+  const part=e.target.closest('[data-part]');
+  if(e.pointerType==='touch'||!part||part.contains(e.relatedTarget))return;
+  clearTimeout(tipTimer);
+  if(explained!==part)tipTimer=setTimeout(()=>showTip(part),160);
+});
+drawing.addEventListener('pointerout',e=>{
+  const part=e.target.closest('[data-part]');
+  if(e.pointerType!=='touch' && part && !part.contains(e.relatedTarget))leaveTip();
+});
+tip.onpointerenter=()=>clearTimeout(tipTimer);
+tip.onpointerleave=leaveTip;
+drawing.addEventListener('focusin',e=>{
+  if(e.target.matches('[data-part]:focus-visible'))showTip(e.target);
+});
+drawing.addEventListener('focusout',hideTip);
+document.addEventListener('pointerdown',e=>{
+  if(!tip.contains(e.target) && !explained?.contains(e.target))hideTip();
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hideTip()});
+window.addEventListener('scroll',hideTip,true);
+window.addEventListener('resize',hideTip);
 function renderCircuit(s,v){
-  const focus=$('drawing').contains(document.activeElement)&&document.activeElement.dataset.key;
-  const compact=narrow.matches&&!$('drawing').classList.contains('expanded');
-  $('drawing').innerHTML=circuit(s,v,compact);
-  if(focus)$('drawing').querySelector('[data-key="'+focus+'"]')?.focus({preventScroll:true});
+  const focus=drawing.contains(document.activeElement)&&document.activeElement.dataset.part;
+  const visible=explained?.dataset.part;
+  const compact=narrow.matches&&!drawing.classList.contains('expanded');
+  const find=id=>drawing.querySelector('[data-part="'+id+'"]');
+  drawing.innerHTML=circuit(s,v,compact);
+  if(focus)find(focus)?.focus({preventScroll:true});
+  if(visible)showTip(find(visible));
+  else if(explained)hideTip();
 }
 function toggleProbe(key){
   if(probes.has(key)){if(probes.size>1)probes.delete(key)}
   else probes.add(key);
 }
 function tap(e){
-  const point=e.target.closest('[data-key]');
+  const point=e.target.closest('[data-key],[data-part]');
   if(!point)return;
   e.preventDefault();
+  if(!point.dataset.key){
+    if(explained===point && e.pointerType==='touch')hideTip();
+    else showTip(point);
+    return;
+  }
   if(held){held=null;probes.add(point.dataset.key)}
   else toggleProbe(point.dataset.key);
   renderScope(Pilot.signals(bench.s));
@@ -127,7 +206,8 @@ function render(){
   $('relay').textContent='Contactor '+(s.contactor?'closed':'open');
   $('why').innerHTML=explain(s,v);
   $('kw').textContent=v.kw.toFixed(2);
-  $('ac').textContent=v.charging?v.volts+' V × '+v.amps+' A':v.pwm?v.amps+' A available':'AC off';
+  $('ac').textContent=v.charging?v.volts+' V × '+v.amps+' A':
+    !v.pwm?'AC off':s.fault!=='none'?'AC blocked':v.amps+' A available';
   renderCircuit(s,v);
   renderPinouts(s,v);
   btn('supply',v.fixed?'plug':s.supply?'unplug':'plug',v.fixed?'Tethered':s.supply?'Unplug EVSE':'Plug in EVSE',busy||v.fixed);
@@ -142,15 +222,16 @@ function render(){
   if(busy)showOptions(false);
   if(bench.demo)$('progress').firstElementChild.style.width=bench.time/65.5+'%';
   $('mode').value=s.mode;$('fault').value=s.fault;
-  $('limit').max=v.fixed?80:63;$('max').textContent=$('limit').max+' A';
+  $('limit').max=v.maxLimit;$('max').textContent=$('limit').max+' A';
   $('limit').value=s.limit;
   $('limit').style.background='linear-gradient(to right,var(--yellow) '+100*(s.limit-6)/($('limit').max-6)+'%,var(--line) 0)';
   $('amps').textContent=s.limit+' A';
   $('ohms').textContent=v.rc+' Ω';
-  $('rating').hidden=v.fixed;$('latchRow').hidden=!v.type1;
+  $('ratingLabel').textContent=v.fixed?'Fixed cable rating':'Cable rating';
+  $('rating').hidden=v.maxCable===null;$('latchRow').hidden=!v.type1;
   $('latch').checked=s.latch;$('latch').disabled=!s.car||s.fault!=='none';
   all('.segment button').forEach(el=>{
-    el.hidden=s.mode==='mixed'&&el.value==='63';
+    el.hidden=+el.value>v.maxCable;
     el.setAttribute('aria-pressed',+el.value===s.cable);
   });
 
@@ -181,12 +262,7 @@ for(const rating of Object.keys(Pilot.ratings)){
   document.querySelector('.segment').append(el);
 }
 $('mode').onchange=e=>{
-  const {supply,car,cable,limit}=bench.s;
-  const mode=e.target.value;
-  bench.reset(mode);
-  Object.assign(bench.s,{supply:supply||mode==='fixed',car,cable:mode==='mixed'?Math.min(32,cable):cable,limit:Math.min(mode==='fixed'?80:63,limit)});
-  bench.s.pwm=bench.s.supply&&car;
-  bench.log=[];bench.record('Connection changed');held=null;render();
+  bench.changeMode(e.target.value);held=null;render();
 };
 $('fault').onchange=e=>{bench.fault(e.target.value);render()};
 $('reset').onclick=()=>{

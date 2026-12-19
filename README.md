@@ -7,7 +7,7 @@ An interactive AC charging demonstration built with HTML, CSS, JavaScript, SVG a
 1. Choose **Play sequence** to watch connection, charge negotiation, power transfer and release at half speed. Use the adjacent arrow to choose which end connects first and whether PP makes before or with CP. Pause and step through individual events.
 2. Choose **Reset** for a manual session. Plug the car in first. Its proximity input changes even while the station still sees +12 V on its pilot.
 3. Plug in the station and start charging. Compare a 32 A supply with a 13 A cable. Press the latch and watch the car stop drawing current.
-4. Follow the signal paths across the blue EVSE, amber cable and green vehicle. Select a coloured test point to toggle its channel on the oscilloscope. Move the time cursor, change the timebase or freeze a capture. On narrow screens, use **Full circuit** to inspect individual components.
+4. Follow the signal paths across the blue EVSE, amber cable and green vehicle. Hover over, tap or tab to a component for an explanation. Try D1 to compare a charge request with a plain resistance. Press Escape or tap outside to dismiss the note. Select a coloured test point to toggle its channel on the oscilloscope. Move the time cursor, change the timebase or freeze a capture. On narrow screens, use **Full circuit** to inspect individual components.
 5. Choose **Pinouts** to see the mating face of each cable end. Select CP or PP to toggle the corresponding scope trace. The Type 2 station plug and vehicle connector have mirrored layouts. Dashed positions are unused in the single-phase model.
 6. Expand **Sequence timing & event log** to zoom into the stop sequence or select a timestamp from the event log. Resume the scope with its play button.
 7. Explore ventilation, a shorted pilot, an unavailable station and a bypassed diode. Clear the condition and explicitly request power again.
@@ -17,8 +17,9 @@ An interactive AC charging demonstration built with HTML, CSS, JavaScript, SVG a
 - **Type 2 → Type 1** starts in a worked 32 A example. The detachable station end uses IEC cable coding. The car uses J1772 latch sensing.
 - **Tethered → Type 1** represents a J1772 installation with a fixed lead. There is no station socket to unplug.
 - **Type 2 → Type 2** uses independent proximity resistors at both ends.
+- **Tethered → Type 2** has a fixed station end. Only the vehicle reads the PP-to-PE resistor. The EVSE already knows the cable rating and caps its CP offer at the lower of that rating and its current limit. Changing the fixed cable rating compares different installations.
 
-Both detachable examples have a through connection for CP and separate local proximity circuits. The two contact timing options are illustrative for all three cable types. When PP connects first, the model shows a 150 ms interval before CP connects. During withdrawal CP opens first. Earth and AC contact movement is grouped with PP for simplicity.
+Both detachable examples have a through connection for CP and separate local proximity circuits. The two contact timing options are illustrative for all four cable types. When PP connects first, the model shows a 150 ms interval before CP connects. During withdrawal CP opens first. Earth and AC contact movement is grouped with PP for simplicity.
 
 Changing topology resets the charge request. The simulation assumes an ideal resistive pilot, a 0.7 V diode, single-phase supply and a vehicle drawing the full advertised current when charging. Switching times are illustrative. See **Signal reference & sources** for model notes and **Sequence timing & event log** for selected historical SAE J1772 (2017) response limits. This is a teaching model. It omits protection, locking, digital negotiation, DC charging, component tolerances and waveform transients.
 

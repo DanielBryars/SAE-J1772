@@ -2,6 +2,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {Bench,initial,signals,dutyFor,ratings} = require('./model.js');
+const modes=['mixed','fixed','type2','fixed2'];
+const tethered=mode=>mode==='fixed'||mode==='fixed2';
+const type1=mode=>mode==='mixed'||mode==='fixed';
 const near=(actual,nominal)=>assert.ok(Math.abs(actual-nominal)<.006,actual+' vs '+nominal);
 
 test('J1772 positive plateaux and diode check',()=>{
@@ -51,16 +54,58 @@ test('current advertisement and coding limits',()=>{
   const fixed=signals({...initial('fixed'),limit:80});
   near(fixed.kw,19.2);assert.equal(fixed.socket,null);
 });
+test('tethered Type 2 uses the known rating and only the EV reads PP',()=>{
+  const b=new Bench();
+  b.reset('fixed2');
+  b.connect('supply',true);
+  assert.equal(b.queue.length,0);
+  assert.equal(b.s.supply,true);
+  near(signals(b.s).pp,3.3);
+  b.connect('car',true);
+  const partial=signals(b.s);
+  assert.equal(partial.cpSupply,true);assert.equal(partial.cpCar,false);
+  near(partial.hi,12);near(partial.pp,.595);
+  b.advance(450);b.start();b.advance(450);
+  b.stop('supply');
+  assert.equal(b.queue.length,0);
+  for(const [cable,rc] of [[13,1500],[20,680],[32,220],[63,100]]){
+    for(const limit of [16,63]){
+      const v=signals({...b.s,limit,cable});
+      assert.equal(v.socket,null);assert.equal(v.traces.socket,null);
+      assert.equal(v.rc,rc);near(v.pp,3.3*rc/(1000+rc));
+      assert.equal(v.returnLine,'N');assert.equal(v.volts,230);
+      assert.equal(v.amps,Math.min(limit,cable));
+      near(v.duty,dutyFor(v.amps));near(v.kw,230*v.amps/1000);
+    }
+  }
+});
+test('changing to a fixed Type 2 lead resets the session and limits the offer',()=>{
+  const b=new Bench();
+  b.reset('mixed');b.changeMode('fixed2');
+  assert.ok(b.s.supply && !b.s.car && !b.s.pwm);
+  b.reset('fixed',true);b.s.limit=80;b.changeMode('fixed2');
+  assert.equal(b.s.limit,63);assert.equal(signals(b.s).code,'B');
+  assert.equal(b.s.contactor,false);
+  b.s.cable=63;b.changeMode('mixed');
+  assert.equal(b.s.cable,32);near(signals(b.s).socket,.595);
+});
+test('state D requests charging area ventilation and keeps the contactor open',()=>{
+  const b=new Bench();
+  b.reset('fixed2',true);b.fault('vent');b.start();b.advance(500);
+  const v=signals(b.s);
+  assert.equal(v.code,'D');near(v.hi,2.93);near(v.lo,-12);near(v.pp,.595);
+  assert.equal(v.ready,true);assert.equal(b.s.contactor,false);assert.equal(v.kw,0);
+});
 test('all sequences finish safely and do not energise a detached cable',()=>{
-  for(const mode of ['fixed','mixed','type2']){
+  for(const mode of modes){
     const b=new Bench();b.reset(mode);b.sequence();b.advance(7000);
     assert.equal(b.demo,false);
-    assert.equal(b.s.supply,mode==='fixed');assert.equal(b.s.car,false);
+    assert.equal(b.s.supply,tethered(mode));assert.equal(b.s.car,false);
     assert.equal(b.log.find(e=>e.v.charging).time,2750);
     for(const e of b.log){
       if(e.s.contactor)assert.ok(e.v.joined);
       if(e.v.charging)assert.equal(e.v.code,'C');
-      if(e.s.latch)assert.notEqual(mode,'type2');
+      if(e.s.latch)assert.ok(type1(mode));
     }
   }
 });
@@ -106,7 +151,7 @@ test('detachable cables report local PP before CP in either insertion order',()=
 });
 
 test('withdrawal separates CP before PP and preserves the Type 1 latch event',()=>{
-  for(const mode of ['fixed','mixed','type2']){
+  for(const mode of modes){
     const b=new Bench();
     b.reset(mode);b.sequence('car',true);b.advance(6600);
     const cp=b.log.find(e=>e.event==='Vehicle CP disconnected');
@@ -115,15 +160,15 @@ test('withdrawal separates CP before PP and preserves the Type 1 latch event',()
     assert.equal(cp.s.contactor,false);
     assert.equal(cp.v.cpCar,false);
     near(cp.v.hi,12);
-    near(cp.v.pp,mode==='type2' ? .595:2.763);
-    near(pp.v.pp,mode==='type2'?3.3:4.455);
+    near(cp.v.pp,type1(mode)?2.763:.595);
+    near(pp.v.pp,type1(mode)?4.455:3.3);
     assert.equal(pp.s.partial,null);
-    if(mode!=='type2'){
+    if(type1(mode)){
       const press=b.log.find(e=>e.event==='S3 opened');
       assert.ok(press.v.joined && press.time<cp.time);
       near(press.v.pp,2.763);
     }
-    if(mode==='fixed')assert.ok(b.log.every(e=>e.v.socket===null && e.v.cpSupply));
+    if(tethered(mode))assert.ok(b.log.every(e=>e.v.socket===null && e.v.cpSupply));
     else{
       const open=b.log.find(e=>e.event==='EVSE CP disconnected');
       near(open.v.socket,.595);
@@ -133,7 +178,7 @@ test('withdrawal separates CP before PP and preserves the Type 1 latch event',()
 });
 
 test('simultaneous contacts omit the PP-only step for all leads',()=>{
-  for(const mode of ['fixed','mixed','type2'])for(const first of ['supply','car']){
+  for(const mode of modes)for(const first of ['supply','car']){
     const b=new Bench();
     b.reset(mode);b.sequence(first,false);b.advance(6600);
     for(const {s,v} of b.log){
@@ -146,6 +191,6 @@ test('simultaneous contacts omit the PP-only step for all leads',()=>{
     assert.equal(b.log.find(e=>e.v.joined).time,1150);
     assert.equal(b.log.find(e=>e.v.charging).time,2750);
     assert.equal(b.s.car,false);
-    assert.equal(b.s.supply,mode==='fixed');
+    assert.equal(b.s.supply,tethered(mode));
   }
 });
