@@ -31,7 +31,8 @@ test('either end can connect first and PP readers are independent',()=>{
     b.connect(first==='car'?'supply':'car');
     b.advance(299);assert.equal(signals(b.s).pwm,false);
     b.advance(1);assert.equal(signals(b.s).pwm,true);
-    b.start();b.advance(449);assert.equal(signals(b.s).kw,0);
+    b.start();b.advance(300);assert.equal(b.s.request,true);
+    b.advance(449);assert.equal(signals(b.s).kw,0);
     b.advance(1);near(signals(b.s).kw,7.36);
   }
 });
@@ -65,7 +66,10 @@ test('tethered Type 2 uses the known rating and only the EV reads PP',()=>{
   const partial=signals(b.s);
   assert.equal(partial.cpSupply,true);assert.equal(partial.cpCar,false);
   near(partial.hi,12);near(partial.pp,.595);
-  b.advance(450);b.start();b.advance(450);
+  b.advance(450);b.start();b.advance(300);
+  assert.equal(signals(b.s).supplyLock,null);
+  assert.equal(signals(b.s).carLock,'Locked');
+  b.advance(450);
   b.stop('supply');
   assert.equal(b.queue.length,0);
   for(const [cable,rc] of [[13,1500],[20,680],[32,220],[63,100]]){
@@ -114,6 +118,78 @@ test('changing the fault resets the request and opens the contactor',()=>{
     const b=new Bench();b.fault(fault);b.start();b.advance(500);
     assert.equal(b.s.contactor,false);
     b.fault('none');assert.equal(signals(b.s).code,'B');
+  }
+});
+
+test('Type 2 pins engage before S2 and prevent removal until after K1 opens',()=>{
+  const b=new Bench();b.changeMode('type2');
+  const locks=()=>[signals(b.s).supplyLock,signals(b.s).carLock];
+  assert.deepEqual(locks(),['Unlocked','Unlocked']);
+  b.start();b.advance(249);
+  assert.deepEqual(locks(),['Locking','Locking']);
+  assert.equal(b.s.request,false);
+  b.advance(1);assert.deepEqual(locks(),['Locked','Locked']);
+  b.advance(49);assert.equal(b.s.request,false);
+  b.advance(1);assert.equal(b.s.request,true);
+  b.advance(450);assert.ok(signals(b.s).charging);
+  b.stop('supply');b.stop('car');b.advance(1000);
+  assert.ok(signals(b.s).charging);
+  b.stop();assert.equal(b.s.request,false);assert.equal(b.s.contactor,true);
+  b.advance(60);assert.equal(b.s.contactor,false);
+  b.advance(139);assert.deepEqual(locks(),['Locked','Locked']);
+  b.advance(1);assert.deepEqual(locks(),['Unlocked','Unlocked']);
+  b.stop('car');b.advance(100);assert.equal(b.s.car,false);
+});
+
+test('missing lock feedback blocks AC and cannot be bypassed by a pending start',()=>{
+  for(const fault of ['supplyLock','carLock'])for(const delay of [0,150,270,400,800]){
+    const b=new Bench();b.changeMode('type2');
+    b.start();b.advance(delay);b.fault(fault);b.start();b.advance(1000);
+    assert.equal(signals(b.s)[fault],'Failed');
+    assert.equal(signals(b.s).lockFault,true);
+    assert.equal(b.s.request,false);assert.equal(b.s.contactor,false);
+    assert.equal(signals(b.s).kw,0);
+    b.fault('none');b.advance(1000);assert.equal(b.s.contactor,false);
+    b.start();b.advance(750);assert.ok(signals(b.s).charging);
+  }
+});
+
+test('security holds only the removable station plug, even after vehicle removal',()=>{
+  for(const mode of modes)for(const first of ['car','supply']){
+    const b=new Bench();b.reset(mode);b.setKeepLocked(true);
+    b.sequence(first);b.advance(6600);
+    assert.equal(b.s.supply,true);assert.equal(b.s.car,false);
+    assert.equal(b.s.keepLocked,!tethered(mode));
+    assert.equal(b.s.supplyLocked,!tethered(mode));
+    assert.equal(b.s.carLocked,false);
+    assert.equal(b.log.find(e=>e.v.charging).time,2750);
+    for(const {s,v} of b.log){
+      if(!tethered(mode))assert.equal(s.supplyLocked,v.cpSupply);
+      if(v.charging)assert.ok(v.secure);
+      if(type1(mode))assert.equal(s.carLocked,false);
+    }
+    b.stop('supply');b.advance(500);assert.equal(b.s.supply,true);
+    b.setKeepLocked(false);b.stop('supply');b.advance(500);
+    assert.equal(b.s.supply,tethered(mode));
+  }
+});
+
+test('switching off security while charging leaves the safety interlock engaged',()=>{
+  const b=new Bench();
+  b.setKeepLocked(true);b.setKeepLocked(false);
+  assert.ok(b.s.supplyLocked && signals(b.s).charging);
+  b.stop('car');b.advance(120);
+  assert.ok(!b.s.contactor && b.s.supplyLocked);
+  b.advance(140);assert.equal(b.s.supplyLocked,false);
+});
+
+test('cancelling playback releases the vehicle and respects station retention',()=>{
+  for(const keep of [false,true])for(const t of [350,1100,2100,2280,2700,4000,5300,5610]){
+    const b=new Bench();b.reset('type2');b.setKeepLocked(keep);
+    b.sequence();b.advance(t);b.cancelPlayback();b.advance(7000);
+    assert.ok(!b.demo && !b.s.locking && !b.s.request && !b.s.contactor && !b.s.carLocked);
+    assert.equal(b.s.supplyLocked,b.s.supply&&keep);
+    assert.ok(!b.s.partial && !b.queue.length);
   }
 });
 

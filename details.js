@@ -9,6 +9,14 @@ function componentNotes(s,v){
       'The gap shows the unplugged connector. With CP open, the station cannot receive a charge request from the vehicle.';
   }
   return {
+    supplyPin:['EVSE socket · '+v.supplyLock,
+      'The station drives a pin into the plug and checks its position before closing K1. '+
+      (s.keepLocked?'Cable retention keeps this pin engaged after the car leaves. Switch it off when idle to remove the lead.':
+        'Here the pin releases after K1 opens. Enable Keep EVSE cable locked to retain the lead between sessions.')],
+    carPin:v.type1?['Type 1 hook · '+v.carLock,
+      'A spring-loaded hook on the handle catches the vehicle inlet. '+latch]:
+      ['Vehicle inlet · '+v.carLock,
+      'The vehicle drives its own pin into the connector. Here the car checks the pin before requesting power with S2. Stop charging to release it. PP still reports the cable rating.'],
     supplyContacts:['Station plug contacts',contacts('supply')],
     carContacts:['Vehicle connector contacts',contacts('car')],
     generator:['Pilot generator','The EVSE starts at +12 V. Once it detects a vehicle, it normally sends a 1 kHz pulse train. The pulse width tells the car how much current it may draw.'],
@@ -97,11 +105,46 @@ function circuit(s,v,compact=false) {
       ${label(-23,19,'Chassis','note','end')}
     </g>`);
   }
+  // Cross-sections at the plug boundaries. The pin belongs to the socket or
+  // inlet, the yellow notched shell (or Type 1 release lever) to the cable.
+  function interlock(station){
+    const manual=!station && v.type1;
+    const status=station?v.supplyLock:v.carLock;
+    if(!status)return '';
+    const seated=station?v.cpSupply:v.cpCar;
+    const engaged=status==='Locked'||status==='Latched';
+    const dir=station?1:-1;
+    const x=station?left:right, scale=compact ? .73 : 1;
+    const colour=engaged?'engaged':status==='Failed'?'pinFailure':'';
+    let hardware;
+    if(manual){
+      hardware=line('M1 14V1H10V7H29V14Z','socketCase')+
+        `<g transform="translate(${seated?0:-20} 0) rotate(${engaged?0:-18} -16 -5)">
+          ${line('M-31 -9H17V5H12V-2H-31Z','plugShell')}${dot(-16,-5,2.6,'terminal')}
+        </g>`;
+    }else{
+      const depth=engaged?10:status==='Locking'?4:-1;
+      hardware=`<g transform="scale(${dir} 1)">
+        <g transform="translate(${seated?0:19} 0)">${line('M-7 2H-1V12H11V2H31V16H-7Z','plugShell')}</g>
+        ${line('M2 -7V'+depth+'H8V-7Z','solid')}
+        ${rect(-29,-16,42,11,3)}${dot(-23,-10.5,1.6)}${dot(6,-10.5,1.6)}
+        ${line('M-16 -10.5H-2')}
+      </g>`;
+    }
+    const offset=seated?38:57;
+    const caption=compact && !seated?'Free':status;
+    return part(station?'supplyPin':'carPin',
+      `<g transform="translate(${x} ${compact?71:74})" class="${colour}">
+        ${hit(station?-32*scale:-(compact?87:128),-18,compact?110:160,36)}
+        <g transform="scale(${scale})">${hardware}</g>
+        ${label(dir*offset*scale,5,caption,'pinLabel'+(compact?' small':''),station?'start':'end')}
+      </g>`);
+  }
   function svg(contents,height){
     const strip=x=>hit(x-gap-8,26,2*gap+16,height-38);
     const plugs=(v.fixed?'':part('supplyContacts',strip(left)))+part('carContacts',strip(right));
     return `<svg viewBox="0 0 ${w} ${height}" role="group" aria-label="EVSE, cable and vehicle circuit">
-      ${line(`M${left} 0V${height} M${right} 0V${height}`,'boundary')}${plugs}${contents}</svg>`;
+      ${line(`M${left} 0V${height} M${right} 0V${height}`,'boundary')}${plugs}${contents}${interlock(true)}${interlock(false)}</svg>`;
   }
   const source=v.pwm?'1 kHz':s.fault==='off'?'−12 V':'+12 V';
   const load=v.code==='D'?'270 Ω':'1.3 kΩ';
@@ -254,10 +297,10 @@ function timing(){
   const rows=bench.log.map(({event,time,s,v},i,log)=>[
     '<button class="sample" data-index="'+i+'" title="Inspect captured signals">'+time.toFixed(0)+' ms ↗</button>',
     i?'+'+(time-log[i-1].time).toFixed(0)+' ms':'—',event,v.code,volts(v.hi),...(current.fixed?[]:[volts(v.socket)]),volts(v.pp),
-    v.pwm?v.duty.toFixed(1)+'%':'DC',s.contactor?'Closed':'Open'
+    v.pwm?v.duty.toFixed(1)+'%':'DC',...(v.fixed?[]:[v.supplyLock]),v.carLock,s.contactor?'Closed':'Open'
   ]).reverse();
   return '<p>Play the sequence at half speed or pause and step through it. Choose a timestamp to hold that event on the scope. Times are simulated. The clock advances during transitions and playback only.</p>'+
-    timingChart(current)+table(['Time','Δt','Event','State','CP high',...(current.fixed?[]:['PP at EVSE']),'PP at EV','PWM','Contactor'],rows)+
+    timingChart(current)+table(['Time','Δt','Event','State','CP high',...(current.fixed?[]:['PP at EVSE']),'PP at EV','PWM',...(current.fixed?[]:['EVSE pin']),current.type1?'EV hook':'EV pin','Contactor'],rows)+
     '<h3>Example delays and response limits</h3><p>The demonstration uses one possible sequence. The comparison column uses the historical SAE J1772 October 2017 timing table for Type 1 AC. Other editions and IEC sequences can differ.</p>'+
     table(['Transition','Simulation','SAE 2017 maximum'],[
       ['Vehicle detected → PWM offered','300 ms','No fixed maximum'],
@@ -288,16 +331,22 @@ function reference(){
     '<p>On a detachable Type 2 to Type 2 lead, the station and vehicle each read a separate resistor. On a tethered Type 2 lead, only the vehicle reads PP. The station already knows the fixed cable rating and limits its CP offer accordingly.</p>'+
     table(['Cable','PP to PE','Example Type 2 input'],Object.entries(Pilot.ratings).map(([a,r])=>[a+' A',r+' Ω',volts(3.3*r/(1000+r))]))+
     '<p>These voltages assume 3.3 V and a 1 kΩ pull-up. The resistance encodes the rating. The Type 1 vehicle uses 5 V through 330 Ω with a 2.7 kΩ pull-down. The plug presents 150 Ω when latched and 480 Ω when S3 opens.</p>'+
+    '<h3>What holds the plug in?</h3>'+
+    '<p>Each detachable Type 2 connection needs a latch, an interlock to prevent separation under load and feedback that the latch has engaged. The mechanism can be mechanical or electromechanical. Here the station socket and vehicle inlet each move a pin into a recess in the plug. A tethered station has no removable plug at that end.</p>'+
+    '<p>Each end checks its own pin. The car checks before closing S2 and the station checks before closing K1. There is no lock signal through the cable on PP. Try a failed lock under <b>Test condition</b> to see what happens when confirmation is missing. Type 1 uses a hook on the handle. Pressing it changes PP through S3 so the vehicle can stop drawing current before withdrawal.</p>'+
+    '<p>In this example, stopping opens K1 before the pins retract. Turn on <b>Keep EVSE cable locked</b> to leave the station plug secured even after the car drives away. This anti-theft setting varies by charger. For example, Easee normally holds the plug until the car disconnects and offers an Always locked setting to keep it there between sessions.</p>'+
     '<h3>Which signal changes first?</h3>'+
     '<p>With a detachable cable you can connect either end first. CP only reaches the vehicle once both ends are in place. A tethered lead already has a permanent station connection.</p>'+
     '<p>Within one connector, protective earth makes first. PP can make before CP or together with it. The contacts separate in reverse order. Use the arrow beside Play sequence to compare both cases. The example groups the power and earth contacts with PP and uses an illustrative 150 ms gap when PP leads. Pressing the Type 1 latch changes PP while the plug is still seated.</p>'+
     '<h3>Reading the circuit</h3><p>The test points show the high plateau or DC level. D1 blocks negative current. The EVSE provides the connection to supply earth. With both ends connected, the cable’s PE conductor bonds the vehicle chassis to that earth. Unplugging either end breaks this path. K1 switches both AC conductors independently of PE. AC can still be present after the EV stops drawing current, until K1 opens.</p>'+
-    '<h3>Model and sources</h3><p>The example assumes full advertised current at unity power factor, single-phase 240 V for tethered Type 1 and 230 V for the other setups. Cable rating changes are hypothetical comparisons. The generator, switches and traces are idealised. Wiring resistance, edge shape, tolerances, protection checks, mechanical locks, digital communication and DC charging are outside the simulation.</p>'+
+    '<h3>Model and sources</h3><p>The example assumes full advertised current at unity power factor, single-phase 240 V for tethered Type 1 and 230 V for the other setups. Cable rating changes are hypothetical comparisons. The generator, switches and traces are idealised. Lock geometry and timing are illustrative. Wiring resistance, edge shape, tolerances, protection checks, digital communication and DC charging are outside the simulation.</p>'+
     '<p>This teaching model is unsuitable for wiring or compliance decisions. Consult the applicable standards and their current revisions.</p>'+
     '<ul><li><a href="https://doi.org/10.4271/J1772_202401">SAE J1772 · January 2024 ↗</a> — North American conductive charge coupler.</li>'+
     '<li><a href="https://doi.org/10.4271/J1772_201710">SAE J1772 · October 2017 ↗</a> — historical AC response times and pilot states.</li><li><a href="https://doi.org/10.4271/J1772_201001">SAE J1772 · January 2010 ↗</a> — proximity and duty-cycle examples.</li>'+
     '<li><a href="https://webstore.iec.ch/en/publication/33644">IEC 61851-1 · 2017 ↗</a> — Annex A pilot signalling and Annex B proximity.</li>'+
     '<li><a href="https://webstore.iec.ch/en/publication/59922">IEC 62196-1 · 2022 ↗</a> — contact sequencing, section 6.8.</li>'+
+    '<li><a href="https://webstore.iec.ch/en/publication/64364">IEC 62196-2 · 2022 ↗</a> — Type 2 interlocking and feedback, Standard Sheets 2-II, p. 27. See also the <a href="https://webstore.iec.ch/en/publication/86317">2025 edition ↗</a>.</li>'+
+    '<li><a href="https://support.easee.com/hc/en-gb/articles/4413170543633-How-do-I-use-the-cable-lock">Easee ↗</a> and <a href="https://go-e.com/en/magazine/go-e-charger-app-features-settings">go-e ↗</a> — cable retention between charging sessions.</li>'+
     '<li><a href="https://unece.org/fileadmin/DAM/trans/main/wp29/wp29wgs/wp29gen/wp29registry/ECE-TRANS-180a20e.pdf#page=19">UN Global Technical Regulation No. 20 ↗</a> — chassis earthing during conductive charging, rationale paragraph 54.</li>'+
     '<li><a href="https://www.volex.com/media/urwnir42/volex-sae-j1772-gen-1-ac-charging-cable.pdf#page=2">Volex · Type 1 connector ↗</a> — contact positions on the cable face, page 2.</li>'+
     '<li><a href="https://www.phoenixcontact.com/en-us/products/ac-charging-cable-ev-t2g3pc-3ac32a-10m60esbk01-1628201?type=pdf#page=6">Phoenix Contact · Type 2 cable ↗</a> — front views of the station plug and vehicle connector, pages 6 and 8.</li>'+
@@ -329,7 +378,7 @@ $('timing').ontoggle=renderTiming;
 $('reference').querySelector('.detail').innerHTML=reference();
 
 let stopZoom=false;
-function timeX(t){return stopZoom?160+(t-5100)*1.68:160+t/8}
+function timeX(t){return stopZoom?160+(t-5100)*1.05:160+t/8}
 function moveTimingCursor(){
   const mark=$('timeNow');
   if(!mark)return;
@@ -347,18 +396,21 @@ function timingChart(current){
     ...(!current.fixed?[['PP at EVSE',e=>e.v.socket/3.3,'#fa99cd']]:[]),
     ['PP at EV',e=>e.v.pp/ppMax,'#51dafa'],
     ['PWM enabled',e=>+e.v.pwm,'#b69bff'],
+    ...(!current.fixed?[['EVSE locked',e=>+e.s.supplyLocked,'#ffda90']]:[]),
+    [current.type1?'EV latched':'EV locked',e=>+(current.type1?e.v.cpCar&&!e.s.latch:e.s.carLocked),'#64dfc1'],
     ['S2 closed',e=>+e.s.request,'#91df90'],
     ['Contactor',e=>+e.s.contactor,'#f7a672'],
     ['AC draw',e=>+e.v.charging,'#f9fafd']
   ];
-  const start=stopZoom?5100:0,stop=stopZoom?5600:6720;
-  let diagram='<svg viewBox="0 0 1060 310" role="img" aria-label="Worked example of the charging sequence over time">';
+  const start=stopZoom?5100:0,stop=stopZoom?5900:6720;
+  const bottom=58+36*(tracks.length-1);
+  let diagram='<svg viewBox="0 0 1060 '+(bottom+36)+'" role="img" aria-label="Worked example of the charging sequence over time">';
   for(let t=start;t<=stop;t+=stopZoom?100:800){
     const x=timeX(t);
-    diagram+='<path stroke="#343c46" d="M'+x+' 18V274"/><text x="'+x+'" y="295" text-anchor="middle">'+(stopZoom?'+'+(t-5200)+' ms':(t/1000).toFixed(1)+' s')+'</text>';
+    diagram+='<path stroke="#343c46" d="M'+x+' 18V'+bottom+'"/><text x="'+x+'" y="'+(bottom+21)+'" text-anchor="middle">'+(stopZoom?'+'+(t-5200)+' ms':(t/1000).toFixed(1)+' s')+'</text>';
   }
   tracks.forEach(([name,fn,colour],i)=>{
-    const y=49+i*(216/(tracks.length-1));
+    const y=49+i*36;
     const events=example.log.filter(e=>e.time>start&&e.time<stop);
     const val=e=>y-26*fn(e);
     let d='M160 '+val(example.log.filter(e=>e.time<=start).at(-1));
@@ -366,12 +418,12 @@ function timingChart(current){
     d+='H1000';
     diagram+='<text x="22" y="'+(y-7)+'" style="fill:'+colour+'">'+name+'</text><path stroke="#343c46" d="M160 '+y+'H1000"/><path stroke-width="2.5" stroke="'+colour+'" d="'+d+'"/>';
   });
-  diagram+='<g id="timeNow"><path stroke="#ffffff" stroke-dasharray="5 4" d="M0 10V274"/><path fill="white" d="M-6 10H6L0 20Z"/></g></svg>';
+  diagram+='<g id="timeNow"><path stroke="#ffffff" stroke-dasharray="5 4" d="M0 10V'+bottom+'"/><path fill="white" d="M-6 10H6L0 20Z"/></g></svg>';
   const steps=example.log.filter(e=>e.time>=start&&e.time<stop&&e.time<6550).map(e=>
     '<button class="timeMark btn" data-time="'+e.time+'">'+e.event+'</button>').join('');
   return '<div class="sectionHead"><h3>Example waveform envelopes</h3><button class="btn" id="zoomTime">'+icon(stopZoom?'shrink':'expand')+(stopZoom?'Full cycle':'Zoom into stop')+'</button></div>'+
     '<div class="timingPlot">'+diagram.replaceAll('+-','−')+'</div><p>CP spans 6–12 V. Vehicle PP spans 0–'+ppMax+' V. '+
-    (current.fixed?'':'Socket PP spans 0–3.3 V. ')+'Lower tracks show on and off. '+
+    (current.fixed?'':'Socket PP spans 0–3.3 V. ')+'Lower tracks show on and off. Lock timings are illustrative. '+
     (stopZoom?'Zero marks the stop command. ':'')+'Select a step below to load the example and pause there.</p>'+
     '<div class="marks">'+steps+'</div><h3>Event log</h3>';
 }

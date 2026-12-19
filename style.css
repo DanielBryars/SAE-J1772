@@ -4,7 +4,7 @@
 [hidden]{display:none!important}
 body{background:var(--bg);margin:0;color:var(--text);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
 button,input,select,a{font:inherit;color:inherit;accent-color:var(--yellow);-webkit-tap-highlight-color:transparent}
-button,select,input[type=range],input[type=checkbox],label[for=latch]{cursor:pointer}
+button,select,input[type=range],input[type=checkbox],label[for=latch],label[for=keepLocked]{cursor:pointer}
 button,a{background:none;text-decoration:none;border:none;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:600;white-space:nowrap}
 button:disabled,select:disabled,input:disabled{opacity:.52;cursor:default}
 :focus-visible{outline:3px solid #439dec;outline-offset:3px}
@@ -68,7 +68,8 @@ main.wrap{padding:var(--space) 0 26px}
 .dark .station{--accent:#94c0ff}.dark .lead{--accent:#ffcf75}.dark .vehicle{--accent:#74ddc4}
 .zoneHeads h2,.lead label{gap:8px;font-size:17px;letter-spacing:-.35px;font-weight:680}
 .zoneHeads button,#mode{min-width:0;font-size:13px;font-weight:550;height:32px;color:var(--text);padding:0 11px;gap:6px;border:1px solid var(--seam);background-color:color-mix(in srgb,var(--paper) 82%,transparent);border-radius:7px}
-.zoneHeads button:hover,#mode:hover{background-color:var(--paper);border-color:var(--accent)}
+.zoneHeads button:enabled:hover,#mode:hover{background-color:var(--paper);border-color:var(--accent)}
+.zoneHeads button.secured{opacity:1;color:var(--accent)}
 .zoneHeads button .ico{height:15px;width:15px}
 #mode{width:auto;padding-right:5px}
 .board{overflow:auto}
@@ -80,6 +81,13 @@ main.wrap{padding:var(--space) 0 26px}
 }
 .drawing text{font:500 13.5px var(--mono);fill:currentColor;stroke:none}
 .drawing .net{font:600 14px var(--sans);letter-spacing:-.15px}
+.drawing .pinLabel{font:650 13px var(--sans)}
+.drawing .pinLabel.small{font-size:11.5px}
+.drawing .engaged{color:var(--green)}
+.drawing .pinFailure{color:#ba352a}
+.dark .drawing .pinFailure{color:#ff9489}
+.drawing .socketCase{fill:var(--paper)}
+.drawing .plugShell{fill:var(--yellow)}
 .drawing .note{font:500 12px var(--sans);fill:var(--muted)}
 .drawing .reading{font-weight:700;font-size:14px}
 .drawing .node,.drawing .solid{fill:currentColor}
@@ -94,6 +102,7 @@ main.wrap{padding:var(--space) 0 26px}
 .drawing .part{cursor:help}
 .drawing .part .hit{fill:transparent;stroke:none}
 .drawing .part.showing{color:#0756a3}
+.drawing .part.showing :is(.engaged,.pinFailure){color:inherit}
 .dark .drawing .part.showing{color:#96ccff}
 .drawing .part.showing text{fill:currentColor}
 .drawing .part.showing .hit{fill:currentColor;fill-opacity:.1}
@@ -154,7 +163,7 @@ canvas{position:absolute;width:100%;height:100%;display:block}
 .scope.full{overflow:auto;position:fixed;inset:2.5%;z-index:5;box-shadow:0 0 0 100vmax #080d12cc}
 .controls{padding:18px 22px 20px;display:flex;flex-direction:column}
 #settings{display:flex;flex-direction:column;flex:1;justify-content:space-between;gap:17px;margin-top:18px}
-#latchRow{margin:0}
+#latchRow,#keepRow{margin:0}
 fieldset{padding:0;margin:0;border:0;min-width:0}
 .line{font-size:14px;font-weight:560;margin:0 0 7px;gap:12px}
 output,.limits{font:14px var(--mono)}
@@ -167,10 +176,10 @@ output,.limits{font:14px var(--mono)}
 .segment button{flex:1;height:31px;font-size:14px;font-weight:500;color:var(--muted);border-radius:6px}
 .segment button[aria-pressed=true]{color:var(--text);background:var(--paper);box-shadow:0 1px 4px #141b2524;font-weight:650}
 .segment button:hover{background:var(--paper)}
-#latch{appearance:none;width:36px;height:21px;border-radius:20px;background:#b2bac2;margin:0;padding:3px}
-#latch:before{display:block;content:"";border-radius:50%;width:15px;height:15px;background:white;box-shadow:0 1px 3px #0002;transition:transform .18s}
-#latch:checked{background:#e8b10a}
-#latch:checked:before{transform:translateX(15px)}
+#settings [role=switch]{appearance:none;flex:none;width:36px;height:21px;border-radius:20px;background:#b2bac2;margin:0;padding:3px}
+#settings [role=switch]:before{display:block;content:"";border-radius:50%;width:15px;height:15px;background:white;box-shadow:0 1px 3px #0002;transition:transform .18s}
+#settings [role=switch]:checked{background:#e8b10a}
+#settings [role=switch]:checked:before{transform:translateX(15px)}
 .sr{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
 
 

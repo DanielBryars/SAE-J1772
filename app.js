@@ -15,6 +15,7 @@ const icons={
   sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 1v2 M1 12h2 M21 12h2 M12 21v2 M4 4l1.5 1.5 M18.5 18.5L20 20 M4 20l1.5-1.5 M18.5 5.5L20 4',
   play:'M6 3L21 12 6 21Z',pause:'M6 4h3v16H6z M15 4h3v16h-3z',stop:'M5 5h14v14H5Z',
   next:'M5 4l11 8-11 8z M19 4v16',close:'M5 5l14 14M19 5L5 19',
+  lock:'M7 10V7a5 5 0 0 1 10 0v3 M5 10h14v11H5z M12 14v3',
   plug:'M5 9h14v3a7 7 0 0 1-14 0z M9 3v6 M15 3v6 M12 19v3',
   unplug:'M4 15l5 5 4-4-5-5zM3 21l3-3 M11 8l5 5 4-4-5-5zM18 6l3-3 M3 5l2 2M17 18l2 2',
   bolt:'M14 2L4 14h7l-1 8 10-13h-7z',
@@ -48,7 +49,16 @@ const timeText=t=>t<1000?Math.round(t)+' µs':Number((t/1000).toFixed(3))+' ms';
 function btn(id,i,msg,locked=false){
   const el=$(id);el.innerHTML=(i?icon(i):'')+msg;el.disabled=locked;
 }
-function explain(s,v){
+function explain(s,v,event){
+  if(v.lockFault)return 'The '+(s.fault==='supplyLock'?'EVSE':'vehicle')+' cannot confirm that its pin has engaged. K1 stays open. Select <b>Normal operation</b> to try again.';
+  if(s.locking)return 'Each Type 2 connection checks its own locking pin. The vehicle waits to close S2 and the station keeps K1 open.';
+  if(event==='Lock confirmed')return 'The cable is secure. The car can now close <b>S2</b> to request power. The station still has <b>K1</b> open.';
+  if(event==='Contactor opened' && (s.carLocked || s.supplyLocked)){
+    if(s.keepLocked)return 'K1 has isolated the AC supply. The EVSE keeps its plug locked for security.'+(s.carLocked?' The vehicle pin releases next.':'');
+    return 'K1 has isolated the AC supply. The interlock can now release the plug'+(s.carLocked && s.supplyLocked?'s':'')+'.';
+  }
+  if(event==='Both plugs unlocked'||event==='Inlet unlocked'||event==='EVSE unlocked')
+    return s.keepLocked?'The vehicle plug is free. The EVSE keeps its plug locked for security.':'The interlock has released. The cable can be removed with K1 open and the AC supply isolated.';
   if(v.code==='E')return 'A CP to PE short holds the pilot at <b>0 V</b>. The station blocks AC.';
   if(v.code==='F')return 'The station drives a steady <b>-12 V</b> to signal that AC is unavailable.';
   if(v.diode)return 'The diode is bypassed. The negative half falls short of -12 V, so the station blocks AC.';
@@ -59,12 +69,14 @@ function explain(s,v){
   }
   if(!s.supply && !s.car)return 'Plug in either end to begin. The station sees an open pilot at <b>+12 V</b>.';
   if(!s.supply)return 'The car detects its plug through PP at <b>'+volts(v.pp)+'</b>. The station still sees an open CP.';
+  if(!s.car && s.supplyLocked && s.keepLocked)return 'The vehicle is disconnected. The EVSE still holds the plug for security. Switch off <b>Keep EVSE cable locked</b> to release it.';
   if(!s.car)return v.fixed?'The tethered lead carries <b>+12 V</b>. Plug it into the car to load the pilot.':'The station reads <b>'+v.rc+' Ω</b> on PP and recognises a '+s.cable+' A cable. CP stays at +12 V until the car connects.';
   if(s.latch)return 'S3 opens and adds 330 Ω. PP rises to <b>'+volts(v.pp)+'</b>, telling the car to stop before unplugging.';
   if(!v.pwm)return 'The vehicle’s 2.74 kΩ resistor pulls CP down to <b>'+volts(v.hi)+'</b>. The station has detected the car.';
+  if(!s.request && s.contactor)return 'The EV has opened S2. The station is opening K1 to isolate the AC supply.';
   if(v.amps<s.limit)return 'The <b>'+s.cable+' A cable</b> limits the '+s.limit+' A station. The pilot advertises '+v.amps+' A at '+v.duty.toFixed(1)+'% duty.';
   if(v.fixed && !v.type1 && !s.request && !s.contactor)return 'The EV reads <b>'+v.rc+' Ω</b> on PP for a <b>'+s.cable+' A lead</b>. The EVSE knows the rating and offers <b>'+v.amps+' A</b> over CP.';
-  if(!s.request)return s.contactor?'The EV has opened S2. The station is opening its contactor.':'CP peaks at <b>'+volts(v.hi)+'</b>. The car sees a '+v.amps+' A offer and can close S2 to request power.';
+  if(!s.request)return 'CP peaks at <b>'+volts(v.hi)+'</b>. The car sees a '+v.amps+' A offer and can close S2 to request power.';
   if(!s.contactor)return 'S2 is closed. The station sees state C and checks the pilot before closing its contactor.';
   return 'The EV pulls CP to <b>'+volts(v.hi)+'</b> to request power. The EVSE advertises <b>'+v.amps+' A</b> through a <b>'+v.duty.toFixed(1)+'%</b> duty cycle.';
 }
@@ -201,17 +213,26 @@ $('first').onchange=$('contacts').onchange=()=>renderTiming();
 function render(){
   const s=bench.s,v=Pilot.signals(s),busy=bench.queue.length>0;
   $('state').textContent=v.code==='!'?'Invalid':'State '+v.code;
-  $('state').parentElement.className='state '+(v.charging?'':['A','B','C'].includes(v.code)?'wait':'warn');
+  $('state').parentElement.className='state '+(v.charging?'':!v.lockFault && ['A','B','C'].includes(v.code)?'wait':'warn');
   $('title').textContent=v.title;
   $('relay').textContent='Contactor '+(s.contactor?'closed':'open');
-  $('why').innerHTML=explain(s,v);
+  $('why').innerHTML=explain(s,v,bench.log.at(-1).event);
   $('kw').textContent=v.kw.toFixed(2);
   $('ac').textContent=v.charging?v.volts+' V × '+v.amps+' A':
     !v.pwm?'AC off':s.fault!=='none'?'AC blocked':v.amps+' A available';
   renderCircuit(s,v);
   renderPinouts(s,v);
-  btn('supply',v.fixed?'plug':s.supply?'unplug':'plug',v.fixed?'Tethered':s.supply?'Unplug EVSE':'Plug in EVSE',busy||v.fixed);
-  btn('car',s.car?'unplug':'plug',s.car?'Unplug EV':'Plug in EV',busy);
+  for(const end of ['supply','car']){
+    const station=end==='supply', name=station?'EVSE':'EV';
+    const locked=s[end+'Locked'], fixed=station&&v.fixed;
+    const retained=station&&s.keepLocked&&locked;
+    btn(end,locked?'lock':fixed||!s[end]?'plug':'unplug',
+      fixed?'Tethered':locked?(retained?'Retained':'Locked'):(s[end]?'Unplug ':'Plug in ')+name,
+      busy||fixed||locked);
+    $(end).title=locked?(retained?'Switch off Keep EVSE cable locked to release the plug when idle.':
+      v.code==='D'?'Clear the ventilation request to release.':'Stop charging to release the '+name+' plug.'):'';
+    $(end).classList.toggle('secured',locked);
+  }
   btn('charge',s.request?'stop':'bolt',s.request?'Stop charging':'Start charging',busy||!v.pwm||s.fault!=='none'||s.latch);
   btn('play',!bench.demo||paused?'play':'pause',!bench.demo?'Play sequence':paused?'Resume':'Pause',busy&&!bench.demo);
   $('progress').hidden=$('step').hidden=$('exit').hidden=!bench.demo;
@@ -229,6 +250,10 @@ function render(){
   $('ohms').textContent=v.rc+' Ω';
   $('ratingLabel').textContent=v.fixed?'Fixed cable rating':'Cable rating';
   $('rating').hidden=v.maxCable===null;$('latchRow').hidden=!v.type1;
+  $('keepRow').hidden=v.fixed;
+  $('keepLocked').checked=s.keepLocked;
+  $('supplyLockFault').hidden=$('supplyLockFault').disabled=v.fixed;
+  $('carLockFault').hidden=$('carLockFault').disabled=v.type1;
   $('latch').checked=s.latch;$('latch').disabled=!s.car||s.fault!=='none';
   all('.segment button').forEach(el=>{
     el.hidden=+el.value>v.maxCable;
@@ -244,6 +269,7 @@ for(const end of ['car','supply'])$(end).onclick=()=>{
   startClock();
 };
 $('charge').onclick=()=>{if(bench.s.request)bench.stop();else bench.start();startClock()};
+$('keepLocked').onchange=e=>{bench.setKeepLocked(e.target.checked);render()};
 $('latch').onchange=e=>{
   if(e.target.checked)bench.stop(null,true);
   else{bench.s.latch=false;bench.record('S3 closed')}
@@ -274,14 +300,7 @@ $('play').onclick=()=>{
   else{paused=false;held=null;stopZoom=false;playExample(bench)}
   startClock();
 };
-$('exit').onclick=()=>{
-  bench.demo=false;paused=false;bench.queue=[];
-  bench.s.request=bench.s.contactor=false;
-  if(bench.s.partial){bench.s[bench.s.partial]=false;bench.s.partial=null}
-  bench.s.latch=false;
-  bench.s.pwm=bench.s.car&&bench.s.supply;
-  bench.record('Playback stopped');render();
-};
+$('exit').onclick=()=>{paused=false;bench.cancelPlayback();render()};
 $('step').onclick=()=>{
   paused=true;
   if(bench.queue.length)bench.advance(bench.queue[0].at-bench.time);

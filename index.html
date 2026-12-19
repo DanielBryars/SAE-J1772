@@ -100,10 +100,14 @@
         <div id="rating"><span class="line"><span id="ratingLabel">Cable rating</span> <output id="ohms"></output></span>
           <div class="segment" role="group" aria-label="Cable rating"></div>
         </div>
+        <label id="keepRow" class="line" for="keepLocked">Keep EVSE cable locked <input type="checkbox" role="switch" id="keepLocked"></label>
         <label id="latchRow" class="line" for="latch">Press release latch <input type="checkbox" role="switch" id="latch"></label>
         <div class="faults">
           <label class="line" for="fault">Test condition</label>
-          <select id="fault"><option value="none">Normal operation</option><option value="vent">D · Ventilation required</option><option value="short">E · CP short to PE</option><option value="off">F · EVSE unavailable</option><option value="diode">Vehicle diode shorted</option></select>
+          <select id="fault"><option value="none">Normal operation</option><option value="vent">D · Ventilation required</option><option value="short">E · CP short to PE</option><option value="off">F · EVSE unavailable</option><option value="diode">Vehicle diode shorted</option>
+            <option id="supplyLockFault" value="supplyLock">EVSE lock failed</option>
+            <option id="carLockFault" value="carLock">Vehicle lock failed</option>
+          </select>
         </div>
       </fieldset>
     </section>

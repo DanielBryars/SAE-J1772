@@ -11,6 +11,7 @@ An interactive AC charging demonstration built with HTML, CSS, JavaScript, SVG a
 5. Choose **Pinouts** to see the mating face of each cable end. Select CP or PP to toggle the corresponding scope trace. The Type 2 station plug and vehicle connector have mirrored layouts. Dashed positions are unused in the single-phase model.
 6. Expand **Sequence timing & event log** to zoom into the stop sequence or select a timestamp from the event log. Resume the scope with its play button.
 7. Explore ventilation, a shorted pilot, an unavailable station and a bypassed diode. Clear the condition and explicitly request power again.
+8. Choose **Type 2 → Type 2** and play the sequence. Watch both pins engage before power transfer and release after K1 opens. Repeat with **Keep EVSE cable locked** enabled. Only the car end releases. Switch the setting off while idle to remove the station plug. Try a failed lock under **Test condition** to see how missing position feedback blocks charging.
 
 ## Connection choices
 
@@ -21,7 +22,9 @@ An interactive AC charging demonstration built with HTML, CSS, JavaScript, SVG a
 
 Both detachable examples have a through connection for CP and separate local proximity circuits. The two contact timing options are illustrative for all four cable types. When PP connects first, the model shows a 150 ms interval before CP connects. During withdrawal CP opens first. Earth and AC contact movement is grouped with PP for simplicity.
 
-Changing topology resets the charge request. The simulation assumes an ideal resistive pilot, a 0.7 V diode, single-phase supply and a vehicle drawing the full advertised current when charging. Switching times are illustrative. See **Signal reference & sources** for model notes and **Sequence timing & event log** for selected historical SAE J1772 (2017) response limits. This is a teaching model. It omits protection, locking, digital negotiation, DC charging, component tolerances and waveform transients.
+The yellow cutaways show the cable shell or Type 1 hook. Each Type 2 socket or inlet has its own pin and local feedback. This example allows 250 ms for pin travel and 50 ms for confirmation before S2 closes. On stopping, pins release 140 ms after K1 opens unless station retention is enabled. Retention engages when the station plug seats. Actual timings and security settings vary by model.
+
+Changing topology resets the charge request. The simulation assumes an ideal resistive pilot, a 0.7 V diode, single-phase supply and a vehicle drawing the full advertised current when charging. Switching times are illustrative. See **Signal reference & sources** for model notes and **Sequence timing & event log** for selected historical SAE J1772 (2017) response limits. This is a teaching model. It omits protection, digital negotiation, DC charging, component tolerances and waveform transients.
 
 ## GitHub Pages
 
