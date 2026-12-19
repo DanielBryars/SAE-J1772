@@ -22,7 +22,7 @@ An interactive AC charging demonstration built with HTML, CSS, JavaScript, SVG a
 
 Both detachable examples have a through connection for CP and separate local proximity circuits. The two contact timing options are illustrative for all four cable types. When PP connects first, the model shows a 150 ms interval before CP connects. During withdrawal CP opens first. Earth and AC contact movement is grouped with PP for simplicity.
 
-The yellow cutaways show the cable shell or Type 1 hook. The detachable station socket follows [Easee’s locking policy](https://support.easee.com/hc/en-gb/articles/4413170543633-How-do-I-use-the-cable-lock). Normally it starts locking when CP detects the vehicle in state B, stays locked through pauses and releases when vehicle CP opens. With retention enabled it locks as soon as the station plug seats and stays locked between sessions.
+The yellow cutaways show the cable shell or Type 1 hook. In this example, the station locks its detachable plug when it detects the vehicle on CP in state B. It holds the plug through pauses and releases it when vehicle CP opens. With retention enabled it locks as soon as the station plug seats and stays locked between sessions.
 
 The Type 2 vehicle controls its own inlet pin. This example allows 250 ms for travel and 50 ms for confirmation before S2 closes. The vehicle releases its pin 140 ms after K1 opens. Actual timings and locking preferences vary by model.
 

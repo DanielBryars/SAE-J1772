@@ -10,9 +10,9 @@ function componentNotes(s,v){
   }
   return {
     supplyPin:['EVSE socket · '+v.supplyLock,
-      (s.keepLocked?'Like Easee’s Always locked setting, this holds the plug even without a car. Disconnect the car and switch off Keep EVSE cable locked to release it.':
-        'Like Easee, this EVSE locks when it detects the car on CP, before S2 closes. It stays locked through pauses until the car is unplugged. Keep EVSE cable locked extends that hold between sessions.')+
-      ' Other chargers can release when charging stops.'],
+      (s.keepLocked?'This EVSE holds the plug even after the car leaves. To release it, unplug the car and turn off Keep EVSE cable locked.':
+        'This EVSE locks when it detects the car on CP, before S2 closes. It holds the plug through pauses until you unplug the car. Turn on Keep EVSE cable locked to retain it between sessions.')+
+      ' Some chargers release the plug when charging stops.'],
     carPin:v.type1?['Type 1 hook · '+v.carLock,
       'A spring-loaded hook on the handle catches the vehicle inlet. '+latch]:
       ['Vehicle inlet · '+v.carLock,
@@ -334,7 +334,7 @@ function reference(){
     '<h3>What holds the plug in?</h3>'+
     '<p>Each detachable Type 2 connection needs a latch, an interlock to prevent separation under load and feedback that the latch has engaged. The mechanism can be mechanical or electromechanical. Here the station socket and vehicle inlet each move a pin into a recess in the plug. A tethered station has no removable plug at that end.</p>'+
     '<p>Each end checks its own pin. The car checks before closing S2 and the station checks before closing K1. There is no lock signal through the cable on PP. Try a failed lock under <b>Test condition</b> to see what happens when confirmation is missing. Type 1 uses a hook on the handle. Pressing it changes PP through S3 so the vehicle can stop drawing current before withdrawal.</p>'+
-    '<p>Here the station follows Easee’s default behaviour. It locks when CP detects a car in state B, holds through charging pauses and releases when the car disconnects. <b>Keep EVSE cable locked</b> holds the station plug even without a car. Other chargers can release at the end of a session.</p>'+
+    '<p>In this example, the station locks its plug when it detects the car on CP in state B. It holds the plug through charging pauses and releases it when the car disconnects. Turn on <b>Keep EVSE cable locked</b> to keep the plug secure between sessions. Some chargers release the plug as soon as charging stops.</p>'+
     '<p>The simulated Type 2 vehicle waits until it is ready to charge before locking its inlet. It releases after K1 opens. On some vehicles the driver can choose whether to lock on insertion or only during charging.</p>'+
     '<h3>Which signal changes first?</h3>'+
     '<p>With a detachable cable you can connect either end first. CP only reaches the vehicle once both ends are in place. A tethered lead already has a permanent station connection.</p>'+
